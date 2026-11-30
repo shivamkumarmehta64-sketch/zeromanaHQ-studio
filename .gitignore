@@ -1,0 +1,21 @@
+# Secrets & OAuth tokens (never commit)
+.env
+.env.*
+credentials.json
+token.json
+client_secret*.json
+*.key
+*.pem
+
+# Heavy local media, renders & caches
+*.mkv
+*.mp4
+raw_videos/
+output_shorts/
+cache/
+
+# Python virtualenvs & bytecode
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

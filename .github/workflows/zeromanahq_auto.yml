@@ -1,0 +1,69 @@
+name: zeromanaHQ Cloud Auto-Clip & Upload
+
+on:
+  schedule:
+    # Runs every 6 hours (free tier: 2,000 mins/month on private repos)
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      anime:
+        description: "Anime series"
+        required: true
+        default: "Black Clover"
+      topic:
+        description: "Story / Mystery / Emotion angle"
+        required: true
+        default: "Asta & Liebe's unspoken bond"
+      privacy:
+        description: "YouTube upload privacy"
+        required: true
+        default: "private"
+        type: choice
+        options:
+          - private
+          - unlisted
+          - public
+      execute_upload:
+        description: "Execute live YouTube upload (requires Secrets)"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  run-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout private repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python & dependencies
+        working-directory: auto_clipper
+        run: uv sync --frozen
+
+      - name: Run cloud pipeline & evaluation
+        working-directory: auto_clipper
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          YOUTUBE_CREDENTIALS_JSON: ${{ secrets.YOUTUBE_CREDENTIALS_JSON }}
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          DRIVE_TOKEN_JSON: ${{ secrets.DRIVE_TOKEN_JSON }}
+        run: |
+          FLAGS="--anime '${{ github.event.inputs.anime || 'Black Clover' }}' --topic '${{ github.event.inputs.topic || 'Asta & Liebe unspoken bond' }}' --privacy '${{ github.event.inputs.privacy || 'private' }}'"
+          if [ "${{ github.event.inputs.execute_upload }}" = "true" ]; then
+            FLAGS="$FLAGS --execute-upload"
+          fi
+          uv run python cloud_pipeline.py $FLAGS
+
+      - name: Commit updated dashboard status (docs/status.json)
+        run: |
+          git config user.name "zeromanaHQ-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add docs/status.json
+          git diff --cached --quiet || git commit -m "chore: update pipeline status [skip ci]"
+          git push

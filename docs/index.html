@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>zeromanaHQ — Cloud Automation Control Panel</title>
+  <style>
+    :root {
+      --bg: #090b10;
+      --card: #121620;
+      --border: #232a3b;
+      --text: #eef2f8;
+      --muted: #94a3b8;
+      --accent: #ef4444;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --blue: #38bdf8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+    h1 { font-size: 1.35rem; }
+    .sub { font-size: 0.88rem; color: var(--muted); }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; }
+    .badge {
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: #191f2e;
+    }
+    .ok { color: var(--green); border-color: rgba(34, 197, 94, 0.35); }
+    .warn { color: var(--amber); border-color: rgba(245, 158, 11, 0.35); }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 5px; margin-top: 10px; }
+    input, select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0b0e15;
+      color: var(--text);
+      font-size: 0.9rem;
+    }
+    .row-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 0.88rem; }
+    .row-check input { width: auto; }
+    button {
+      margin-top: 14px;
+      width: 100%;
+      padding: 11px 16px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.92rem;
+      cursor: pointer;
+    }
+    button:hover { opacity: 0.92; }
+    .msg { margin-top: 10px; font-size: 0.84rem; color: var(--blue); min-height: 20px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; margin-top: 10px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    code { background: #1c2233; padding: 2px 6px; border-radius: 5px; font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="card header">
+      <div>
+        <h1>zeromanaHQ — Cloud Automation Control Panel</h1>
+        <p class="sub">GitHub Actions (2,000 free mins/mo) · Google AI Studio · Google Drive · YouTube Data API v3</p>
+      </div>
+      <div class="badges" id="secret-badges">
+        <span class="badge warn">Loading status.json...</span>
+      </div>
+    </section>
+
+    <section class="grid">
+      <article class="card">
+        <h2>Trigger Cloud Run (GitHub Actions)</h2>
+        <p class="sub">Runs completely in the cloud (0% local PC usage). Your GitHub PAT is stored only in your browser's localStorage.</p>
+        <label for="gh-pat">GitHub Fine-Grained PAT (Actions: Read &amp; Write)</label>
+        <input id="gh-pat" type="password" placeholder="github_pat_..." />
+        <label for="anime">Anime Series</label>
+        <input id="anime" type="text" value="Black Clover" />
+        <label for="topic">Mystery / Emotion Topic</label>
+        <input id="topic" type="text" value="Asta & Liebe's unspoken bond" />
+        <label for="privacy">YouTube Upload Privacy</label>
+        <select id="privacy">
+          <option value="private" selected>private (Recommended for final review)</option>
+          <option value="unlisted">unlisted</option>
+          <option value="public">public</option>
+        </select>
+        <div class="row-check">
+          <input id="exec-upload" type="checkbox" />
+          <span>Execute live YouTube upload (requires GitHub Secrets)</span>
+        </div>
+        <button id="trigger-btn">Run Cloud Pipeline Now</button>
+        <div class="msg" id="trigger-msg"></div>
+      </article>
+
+      <article class="card">
+        <h2>GitHub Secrets Checklist (Zero Key Exposure)</h2>
+        <p class="sub">Add these in <strong>Repo Settings → Secrets and variables → Actions</strong>:</p>
+        <table>
+          <thead><tr><th>Secret Name</th><th>Purpose</th></tr></thead>
+          <tbody>
+            <tr><td><code>GEMINI_API_KEY</code></td><td>Google AI Studio Free Flash API</td></tr>
+            <tr><td><code>YOUTUBE_CREDENTIALS_JSON</code></td><td>OAuth Desktop Client JSON</td></tr>
+            <tr><td><code>YOUTUBE_TOKEN_JSON</code></td><td>Authorized YouTube OAuth token</td></tr>
+            <tr><td><code>DRIVE_TOKEN_JSON</code></td><td>Optional Google Drive sync token</td></tr>
+          </tbody>
+        </table>
+        <p class="sub" style="margin-top:14px;">Schedule: Automatic cron every <strong>6 hours</strong> + instant manual trigger from this page.</p>
+      </article>
+    </section>
+
+    <section class="card">
+      <h2>Recent Cloud Runs &amp; YPP Evaluation Scores</h2>
+      <p class="sub" id="last-updated">Last updated: --</p>
+      <table>
+        <thead>
+          <tr><th>Time (UTC)</th><th>Anime</th><th>Generated Title</th><th>Eval</th><th>Mode</th></tr>
+        </thead>
+        <tbody id="runs-body">
+          <tr><td colspan="5">Loading runs...</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+  <script>
+    const REPO = "shivamkumarmehta64-sketch/zeromanaHQ-pipeline";
+    const WORKFLOW = "zeromanahq_auto.yml";
+    const patInput = document.getElementById("gh-pat");
+    patInput.value = localStorage.getItem("zeromanahq_pat") || "";
+    patInput.addEventListener("change", () => localStorage.setItem("zeromanahq_pat", patInput.value.trim()));
+
+    async function loadStatus() {
+      try {
+        const res = await fetch("./status.json?t=" + Date.now());
+        const data = await res.json();
+        const s = data.secrets_configured || {};
+        document.getElementById("secret-badges").innerHTML = [
+          `<span class="badge ${s.gemini_api_key ? 'ok' : 'warn'}">AI Studio: ${s.gemini_api_key ? 'Ready' : 'Fallback'}</span>`,
+          `<span class="badge ${s.youtube_oauth ? 'ok' : 'warn'}">YouTube API: ${s.youtube_oauth ? 'Ready' : 'Pending Secret'}</span>`,
+          `<span class="badge ${s.drive_oauth ? 'ok' : 'warn'}">Drive API: ${s.drive_oauth ? 'Ready' : 'Optional'}</span>`
+        ].join("");
+        document.getElementById("last-updated").textContent = "Last updated: " + (data.updated_at || "--");
+        const rows = (data.recent_runs || []).map(r => `
+          <tr>
+            <td>${(r.timestamp || "").slice(0, 19).replace("T", " ")}</td>
+            <td>${r.anime || ""}</td>
+            <td>${r.title || ""}</td>
+            <td><strong>${r.eval_score ?? "--"}/10</strong></td>
+            <td><code>${r.mode || "dry_run"}</code></td>
+          </tr>
+        `).join("");
+        document.getElementById("runs-body").innerHTML = rows || '<tr><td colspan="5">No runs recorded yet.</td></tr>';
+      } catch (e) {
+        document.getElementById("runs-body").innerHTML = '<tr><td colspan="5">status.json not found yet.</td></tr>';
+      }
+    }
+
+    document.getElementById("trigger-btn").addEventListener("click", async () => {
+      const msg = document.getElementById("trigger-msg");
+      const pat = patInput.value.trim();
+      if (!pat) { msg.textContent = "Paste a GitHub Fine-Grained PAT first."; return; }
+      msg.textContent = "Dispatching GitHub Actions workflow...";
+      try {
+        const res = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/${WORKFLOW}/dispatches`, {
+          method: "POST",
+          headers: {
+            "Accept": "application/vnd.github+json",
+            "Authorization": `Bearer ${pat}`
+          },
+          body: JSON.stringify({
+            ref: "main",
+            inputs: {
+              anime: document.getElementById("anime").value.trim(),
+              topic: document.getElementById("topic").value.trim(),
+              privacy: document.getElementById("privacy").value,
+              execute_upload: document.getElementById("exec-upload").checked
+            }
+          })
+        });
+        msg.textContent = res.ok
+          ? "Workflow dispatched! Refresh in ~60s to see the updated run."
+          : `GitHub API returned ${res.status}. Check repo/PAT permissions.`;
+      } catch (err) {
+        msg.textContent = "Network error dispatching workflow.";
+      }
+    });
+
+    loadStatus();
+  </script>
+</body>
+</html>
