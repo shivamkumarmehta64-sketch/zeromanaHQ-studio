@@ -43,7 +43,22 @@ def format_ass_time(seconds: float) -> str:
 def generate_ass_subtitles(audio_path: Path, ass_path: Path, model_size: str = "base") -> float:
     """Transcribe voiceover with word-level timestamps and write styled .ass subtitles."""
     model = WhisperModel(model_size, device="cpu", compute_type="int8")
-    segments, info = model.transcribe(str(audio_path), word_timestamps=True)
+    segments, info = model.transcribe(
+        str(audio_path),
+        word_timestamps=True,
+        initial_prompt="Asta, Licita, Liebe, grimoire, magicless, Anti-Magic, Black Clover, Yuno, Sukuna, Gojo.",
+    )
+    caption_corrections = {
+        "asda": "Asta",
+        "aster": "Asta",
+        "lucida": "Licita",
+        "licida": "Licita",
+        "magicalist": "magicless",
+        "libba": "Liebe",
+        "leeba": "Liebe",
+        "libe": "Liebe",
+        "grimore": "grimoire",
+    }
 
     header = """[Script Info]
 ScriptType: v4.00+
@@ -67,6 +82,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         for w in seg.words:
             word_clean = w.word.strip()
             if word_clean:
+                stripped = word_clean.strip(".,!?;:\"'")
+                if stripped.lower() in caption_corrections:
+                    word_clean = word_clean.replace(stripped, caption_corrections[stripped.lower()])
                 words_buffer.append((word_clean, w.start, w.end))
 
     # Group into punchy 2-3 word chunks for high Shorts retention
@@ -90,33 +108,70 @@ def render_short(
     start_sec: float,
     duration_sec: float,
 ) -> None:
-    """Render 1080x1920 Short with blurred backdrop, sharp center action, ducked SFX, and captions."""
+    """Render 1080x1920 Short with 3.5s jump-cuts, subtle zoom/speed, voiceover-only audio, and captions."""
     ffmpeg = get_ffmpeg()
     ass_escaped = str(ass_subtitles).replace("\\", "/").replace(":", "\\:")
 
+    # Probe source duration so jump-cuts never exceed video bounds
+    probe = subprocess.run([ffmpeg, "-i", str(input_video)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    import re
+    dur_match = re.search(r"Duration:\s*(\d+):(\d+):(\d+\.\d+)", probe.stderr)
+    src_dur = 1200.0
+    if dur_match:
+        h, m, s = dur_match.groups()
+        src_dur = int(h) * 3600 + int(m) * 60 + float(s)
+
+    # Build non-contiguous 3.5s jump-cut segments to stay transformative & avoid Content ID
+    seg_len = 3.5
+    num_segs = max(1, int(duration_sec / seg_len) + 1)
+    safe_max = max(30.0, src_dur - 45.0)
+    base_start = min(max(90.0, start_sec), safe_max - seg_len)
+
+    cmd = [ffmpeg, "-y"]
+    concat_inputs = []
+    for i in range(num_segs):
+        if safe_max <= 90.0:
+            # Short-form source (e.g. Instagram Reel / TikTok): cycle within [0, safe_max - seg_len]
+            span = max(0.5, safe_max - seg_len)
+            seg_start = (i * seg_len) % span
+        else:
+            # Full anime episode: stay on the exact winning scene (contiguous cuts from base_start)
+            span = max(seg_len, safe_max - base_start)
+            seg_start = base_start + ((i * seg_len) % span)
+        cmd.extend(["-ss", f"{seg_start:.2f}", "-t", f"{seg_len:.2f}", "-i", str(input_video)])
+        concat_inputs.append(f"[{i}:v]")
+
+    vo_idx = num_segs
+    cmd.extend(["-i", str(voice_audio)])
+
+    watermark_png = Path(__file__).resolve().parent.parent / "STYLE refrence" / "video_watermark.png"
+    has_wm = watermark_png.exists()
+    if has_wm:
+        wm_idx = num_segs + 1
+        cmd.extend(["-i", str(watermark_png)])
+
+    concat_str = "".join(concat_inputs) + f"concat=n={num_segs}:v=1:a=0,setpts=0.96*PTS,split=2[bg][fg];"
+    wm_text = "drawtext=text='@zeromanaHQ':fontcolor=white@0.80:fontsize=28:x=36:y=64:shadowcolor=black@0.75:shadowx=2:shadowy=2"
+    if has_wm:
+        video_chain = (
+            f"[bg_blur][fg_scaled]overlay=(W-w)/2:(H-h)/2,ass='{ass_escaped}',{wm_text}[v_sub];"
+            f"[{wm_idx}:v]scale=96:-1[wm];"
+            "[v_sub][wm]overlay=W-w-36:54[vout];"
+        )
+    else:
+        video_chain = f"[bg_blur][fg_scaled]overlay=(W-w)/2:(H-h)/2,ass='{ass_escaped}',{wm_text}[vout];"
+
     filter_complex = (
-        "[0:v]split=2[bg][fg];"
-        "[bg]scale=1080:1920:force_original_aspect_ratio=increase,"
+        concat_str
+        + "[bg]scale=1080:1920:force_original_aspect_ratio=increase,"
         "crop=1080:1920,boxblur=25:5,eq=brightness=-0.08:saturation=1.15[bg_blur];"
-        "[fg]scale=1080:-2:force_original_aspect_ratio=decrease,"
-        "eq=contrast=1.06:saturation=1.12[fg_scaled];"
-        f"[bg_blur][fg_scaled]overlay=(W-w)/2:(H-h)/2,ass='{ass_escaped}'[vout];"
-        "[0:a]volume=0.22[a_orig];"
-        "[1:a]volume=1.35[a_vo];"
-        "[a_orig][a_vo]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+        "[fg]scale=1160:-2:force_original_aspect_ratio=decrease,"
+        "crop=1080:ih,eq=contrast=1.08:saturation=1.15[fg_scaled];"
+        + video_chain
+        + f"[{vo_idx}:a]volume=1.35[aout]"
     )
 
-    cmd = [
-        ffmpeg,
-        "-y",
-        "-ss",
-        str(start_sec),
-        "-t",
-        str(duration_sec),
-        "-i",
-        str(input_video),
-        "-i",
-        str(voice_audio),
+    cmd.extend([
         "-filter_complex",
         filter_complex,
         "-map",
@@ -135,7 +190,7 @@ def render_short(
         "192k",
         "-shortest",
         str(output_video),
-    ]
+    ])
     subprocess.run(cmd, check=True)
 
 
@@ -172,7 +227,7 @@ def main() -> None:
     if not args.input.exists():
         raise FileNotFoundError(f"Input video not found: {args.input}")
 
-    out_dir = Path(__file__).resolve().parent.parent / "output_shorts"
+    out_dir = Path(__file__).resolve().parent.parent / "export"
     out_dir.mkdir(parents=True, exist_ok=True)
     output_video = args.output or (out_dir / f"{args.input.stem}_short.mp4")
 

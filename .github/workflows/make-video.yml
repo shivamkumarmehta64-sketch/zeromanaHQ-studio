@@ -1,0 +1,128 @@
+name: ZeroManaHQ Cloud Studio - Make Video
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: "Video Topic"
+        required: true
+        default: "Asta Nobody to Everything Motivation in Hindi"
+        type: string
+      style:
+        description: "Visual & Narrative Style"
+        required: false
+        default: "dark-anime-motivation"
+        type: string
+      mode:
+        description: "Editor Mode"
+        required: true
+        default: "ai-recreate"
+        type: choice
+        options:
+          - ai-recreate
+          - remix-transform
+      url:
+        description: "Optional Instagram Reel / YouTube / TikTok URL (for remix-transform)"
+        required: false
+        default: ""
+        type: string
+      audio_mode:
+        description: "Audio Mode"
+        required: true
+        default: "hindi-tts"
+        type: choice
+        options:
+          - hindi-tts
+          - english-dub
+      bgm:
+        description: "Optional BGM filename in STYLE refrence/bgm/ (or 'auto')"
+        required: false
+        default: "auto"
+        type: string
+      privacy:
+        description: "YouTube Upload Privacy"
+        required: true
+        default: "private"
+        type: choice
+        options:
+          - private
+          - unlisted
+          - public
+
+jobs:
+  cloud-studio:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Set up Node.js & HyperFrames
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install FFmpeg, fonts, and HyperFrames
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          npm install -g hyperframes
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Step 1-4 | Run AI Video Transformer
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          YTDLP_COOKIES_B64: ${{ secrets.YTDLP_COOKIES_B64 }}
+        run: |
+          if [ -n "${YTDLP_COOKIES_B64:-}" ]; then
+            echo "$YTDLP_COOKIES_B64" | base64 -d > /tmp/ytdlp_cookies.txt
+            export YTDLP_COOKIES_FILE=/tmp/ytdlp_cookies.txt
+          fi
+          URL_ARG=""
+          if [ -n "${{ github.event.inputs.url }}" ]; then
+            URL_ARG="--url ${{ github.event.inputs.url }}"
+          fi
+          python transformer_agent.py \
+            --topic "${{ github.event.inputs.topic }}" \
+            --style "${{ github.event.inputs.style }}" \
+            --mode "${{ github.event.inputs.mode }}" \
+            --audio-mode "${{ github.event.inputs.audio_mode }}" \
+            --bgm "${{ github.event.inputs.bgm }}" \
+            $URL_ARG
+
+      - name: Step 5 | Upload to Google Drive (/ZeroManaHQ/)
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          GOOGLE_DRIVE_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_FOLDER_ID }}
+        run: |
+          python drive_uploader.py
+
+      - name: Step 6 | Upload to YouTube (Private for Review)
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+        run: |
+          python youtube_uploader.py --privacy "${{ github.event.inputs.privacy }}"
+
+      - name: Upload rendered Short & Thumbnail as GitHub Artifact (Backup)
+        uses: actions/upload-artifact@v4
+        with:
+          name: zeromanahq-short
+          path: |
+            export/*.mp4
+            export/*.jpg
+            export/*.json
+            cache/hermes_latest.json
+          retention-days: 7

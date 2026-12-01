@@ -1,0 +1,784 @@
+"""ZeroManaHQ - Cloud Studio: Hermes Agent.
+
+Original AI-generated YouTube Shorts pipeline (no external video downloads):
+1. Gemini API (gemini-3.8-flash) -> 55-60s Hindi Anime Motivation JSON with segments[]
+2. Cloudflare Workers AI (@cf/black-forest-labs/flux-1-schnell) -> 4 AI Manga panels
+3. Edge-TTS (hi-IN-MadhurNeural, +12% rate, +2Hz pitch) -> Voiceover + .ass subtitles
+4. FFmpeg -> 1080x1920 30fps MP4 (black bg, middle manga strip + Ken Burns + fades,
+   burned-in bold red #FF1E1E .ass captions, optional assets/bgm.mp3 at 12% volume)
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import base64
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import av
+import edge_tts
+import imageio_ffmpeg
+import requests
+
+from google_auth import load_dotenv_file
+
+REPO_ROOT = Path(__file__).resolve().parent
+OUTPUT_DIR = REPO_ROOT / "export"
+CACHE_DIR = REPO_ROOT / "cache"
+WORK_ROOT = CACHE_DIR / "hermes_work"
+LATEST_MANIFEST = CACHE_DIR / "hermes_latest.json"
+WATERMARK_PATH = REPO_ROOT / "STYLE refrence" / "video_watermark.png"
+BGM_PATH = REPO_ROOT / "STYLE refrence" / "bgm.mp3"
+
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+CF_IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell"
+DEFAULT_VOICE = "hi-IN-MadhurNeural"
+DEFAULT_STYLE = "dark-anime-motivation"
+DEFAULT_RATE = "+12%"
+DEFAULT_PITCH = "+2Hz"
+
+
+def slugify(text: str, max_len: int = 48) -> str:
+    """Create a filesystem-safe lowercase slug."""
+    cleaned = re.sub(r"[^a-zA-Z0-9]+", "_", text.strip().lower()).strip("_")
+    return (cleaned[:max_len] or "zeromanahq_short").strip("_")
+
+
+def get_ffmpeg_exe() -> str:
+    """Return FFmpeg executable path from PATH or imageio-ffmpeg."""
+    system_ffmpeg = shutil.which("ffmpeg")
+    if system_ffmpeg:
+        return system_ffmpeg
+    return imageio_ffmpeg.get_ffmpeg_exe()
+
+
+def supports_nvenc(ffmpeg_exe: str) -> bool:
+    """Return True if h264_nvenc hardware encoding is available and working on this machine."""
+    try:
+        res = subprocess.run(
+            [
+                ffmpeg_exe,
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:s=256x256:d=0.1",
+                "-c:v",
+                "h264_nvenc",
+                "-f",
+                "null",
+                "-",
+            ],
+            capture_output=True,
+            timeout=10,
+        )
+        return res.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def escape_ffmpeg_filter_path(path: Path) -> str:
+    """Escape a filesystem path for FFmpeg filter arguments on Windows and Linux."""
+    raw = str(path.resolve()).replace("\\", "/")
+    return raw.replace(":", "\\:").replace("'", "\\'")
+
+
+def format_ass_timestamp(seconds: float) -> str:
+    """Format seconds as ASS timestamp H:MM:SS.cs."""
+    total_cs = max(0, int(round(seconds * 100)))
+    cs = total_cs % 100
+    total_s = total_cs // 100
+    s = total_s % 60
+    total_m = total_s // 60
+    m = total_m % 60
+    h = total_m // 60
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def escape_ass_text(text: str) -> str:
+    """Sanitize text for ASS Dialogue lines."""
+    clean = re.sub(r"\s+", " ", text.replace("\n", " ")).strip().upper()
+    return clean.replace("{", "(").replace("}", ")")
+
+
+def call_gemini_script(topic: str, style: str, api_key: str) -> dict[str, Any] | None:
+    """Step 1: Call Gemini REST API (gemini-3.8-flash, with gemini-2.5-flash fallback) for 55-60s JSON."""
+    primary_model = os.environ.get("GEMINI_MODEL", GEMINI_MODEL).strip() or GEMINI_MODEL
+    models_to_try = [primary_model]
+    for fallback_model in ("gemini-3.7-flash", "gemini-flash-latest"):
+        if fallback_model not in models_to_try:
+            models_to_try.append(fallback_model)
+
+    prompt = (
+        "You are Hermes, an elite anime YouTube Shorts scriptwriter for ZeroManaHQ Cloud Studio.\n"
+        f"Topic: '{topic}'\n"
+        f"Visual & Narrative Style: '{style}'\n"
+        "Create a 55-60 second high-retention Hindi Anime Motivation Short.\n"
+        "Strict Rules:\n"
+        "- Generate 4 segments covering 0 to ~58 seconds.\n"
+        "- Each segment MUST have:\n"
+        "  * 'start_sec' (number)\n"
+        "  * 'end_sec' (number)\n"
+        "  * 'voice_hindi' (natural, punchy Hindi in Devanagari script for TTS pronunciation; strictly 22-28 words per segment so total duration stays 50-58 seconds)\n"
+        "  * 'screen_text' (5-8 punchy ALL-CAPS Hinglish/English words for rapid word-by-word center impact captions, e.g. 'YOU THINK I AM LUCKY?')\n"
+        "  * 'image_prompt' (vivid English prompt for an original BLACK-AND-WHITE Japanese manga ink illustration with ONLY selective crimson red glowing eyes/aura; "
+        "DO NOT use any copyrighted anime character or series names—describe hair, eyes, outfit, sword/aura, and pose instead; no text in image)\n"
+        "- Start segment 1 with a 0-3s shocking contradiction hook.\n"
+        "- End segment 4 with a seamless loop sentence.\n"
+        "Return strict JSON with keys:\n"
+        "title (<=70 chars), description (YouTube Shorts description with hashtags), "
+        "tags (list of 8-12 strings), pinned_comment (string), "
+        "segments (list of 4 objects with start_sec, end_sec, voice_hindi, screen_text, image_prompt)."
+    )
+    payload = json.dumps({
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.75},
+    }).encode("utf-8")
+
+    for model in models_to_try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        for attempt in range(2):
+            req = urllib.request.Request(
+                url,
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=25) as resp:
+                    raw = json.loads(resp.read().decode("utf-8"))
+                    text = raw["candidates"][0]["content"]["parts"][0]["text"]
+                    parsed = json.loads(text)
+                    segments = parsed.get("segments", [])
+                    if (
+                        isinstance(parsed, dict)
+                        and isinstance(segments, list)
+                        and len(segments) >= 4
+                        and all(s.get("voice_hindi") and s.get("image_prompt") for s in segments[:4])
+                    ):
+                        parsed["segments"] = segments[:4]
+                        parsed["source"] = f"gemini:{model}"
+                        return parsed
+                    break
+            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, KeyError, json.JSONDecodeError) as err:
+                code = getattr(err, "code", None)
+                retriable = code in {429, 500, 503} or isinstance(err, TimeoutError)
+                if not retriable or attempt == 1:
+                    print(f"[Hermes][Step 1] {model} failed ({err}), trying next fallback...")
+                    break
+                sleep_s = 2.0 + random.uniform(0, 1)
+                print(f"[Hermes][Step 1] {model} busy ({code or 'timeout'}), retrying in {sleep_s:.1f}s...")
+                time.sleep(sleep_s)
+    return None
+
+
+def build_fallback_package(topic: str, style: str) -> dict[str, Any]:
+    """Deterministic 55-60s Hindi motivation fallback when GEMINI_API_KEY is absent."""
+    segments = [
+        {
+            "start_sec": 0.0,
+            "end_sec": 14.0,
+            "voice_hindi": (
+                f"सबने कहा था कि {topic} तुम्हारे बस की बात नहीं है, लेकिन उन्होंने एक चीज़ नहीं देखी। "
+                "जब दुनिया के पास बड़े-बड़े वरदान और ताकत थी, तब उसके पास कुछ भी नहीं था—सिवाय एक अटूट ज़िद के।"
+            ),
+            "screen_text": "NO TALENT. ONLY WILL.",
+            "image_prompt": (
+                f"Original dark anime manga young warrior with spiky ash-grey hair and tattered black cloak "
+                f"standing alone in heavy rain, faint crimson aura, {style}, dramatic ink shadows, no text"
+            ),
+        },
+        {
+            "start_sec": 14.0,
+            "end_sec": 29.0,
+            "voice_hindi": (
+                "हर बार जब वो गिरा, लोगों ने मज़ाक उड़ाया। हर बार जब चोट लगी, किस्मत ने दरवाज़ा बंद किया। "
+                "लेकिन उसने एक बार भी शिकायत नहीं की—वो हर हार के बाद पहले से ज़्यादा खतरनाक होकर खड़ा हुआ।"
+            ),
+            "screen_text": "EVERYBODY DOUBTED HIM.",
+            "image_prompt": (
+                f"Close-up dark Japanese manga panel of intense emerald-and-crimson glowing eyes in pitch darkness, "
+                f"rain streaks across scarred face, fierce determination, {style}, high contrast ink art, no text"
+            ),
+        },
+        {
+            "start_sec": 29.0,
+            "end_sec": 44.0,
+            "voice_hindi": (
+                "असली ताकत तब पैदा होती है जब कोई रास्ता नहीं बचता और फिर भी तुम कदम आगे बढ़ाते हो। "
+                "टैलेंट तुम्हें सिर्फ शुरुआत दे सकता है, लेकिन कभी हार न मानने वाला पागलपन तुम्हें अजेय बनाता है।"
+            ),
+            "screen_text": "PAIN FORGED HIS POWER.",
+            "image_prompt": (
+                f"Original dark manga swordsman gripping a massive weathered black greatsword wrapped in crimson lightning "
+                f"amidst shattered stone ruins, dramatic speed lines, {style}, monochrome and red ink, no text"
+            ),
+        },
+        {
+            "start_sec": 44.0,
+            "end_sec": 58.0,
+            "voice_hindi": (
+                "आज का दर्द चुपचाप सह लो, क्योंकि कल यही दर्द तुम्हारी सबसे बड़ी तलवार बनेगा। "
+                "दुनिया को शोर से नहीं, अपने नतीजों से जवाब दो—और यही वजह है कि"
+            ),
+            "screen_text": "NEVER GIVE UP!",
+            "image_prompt": (
+                f"Epic dark anime silhouette rising above roaring crimson flames and shadow wings, "
+                f"unstoppable energy surge, {style}, high-contrast black and red manga illustration, no text"
+            ),
+        },
+    ]
+    return {
+        "title": f"{topic[:46]} | Never Give Up #Shorts",
+        "description": (
+            f"{topic} — ZeroManaHQ Cloud Studio ({style}).\n\n"
+            "#shorts #anime #motivation #hindimotivation #nevergiveup #zeromanaHQ"
+        ),
+        "tags": [
+            "shorts",
+            "anime motivation",
+            "hindi motivation",
+            "never give up",
+            "anime shorts",
+            "dark anime motivation",
+            "zeromanaHQ",
+        ],
+        "pinned_comment": "क्या आप भी अपने सबसे मुश्किल दौर में हार न मानने के लिए तैयार हैं? कमेंट में लिखो: NEVER GIVE UP!",
+        "segments": segments,
+        "source": "hermes_hindi_template",
+    }
+
+
+def generate_script(topic: str, style: str) -> dict[str, Any]:
+    """Step 1: Generate 55-60s Hindi script package via Gemini or fallback."""
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if api_key:
+        result = call_gemini_script(topic, style, api_key)
+        if result:
+            return result
+    return build_fallback_package(topic, style)
+
+
+def create_fallback_manga_frame(ffmpeg_exe: str, out_path: Path, index: int) -> None:
+    """Create a dark black-and-crimson procedural manga frame via FFmpeg if CF AI is unavailable."""
+    box_y = 180 + (index * 120)
+    vf = (
+        f"vignette=PI/4,"
+        f"drawbox=x=80:y={box_y}:w=864:h=10:color=#FF1E1E@0.85:t=fill,"
+        f"drawbox=x=120:y={box_y + 28}:w=784:h=4:color=#8B0000@0.7:t=fill,"
+        f"drawbox=x=48:y=48:w=928:h=928:color=#FF1E1E@0.25:t=4"
+    )
+    cmd = [
+        ffmpeg_exe,
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=#050507:s=1024x1024:d=0.1",
+        "-vf",
+        vf,
+        "-frames:v",
+        "1",
+        str(out_path),
+    ]
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def generate_manga_images(
+    segments: list[dict[str, Any]],
+    style: str,
+    work_dir: Path,
+    ffmpeg_exe: str,
+) -> list[Path]:
+    """Step 2: Generate 4 AI manga panels via Cloudflare Workers AI (@cf/black-forest-labs/flux-1-schnell)."""
+    cf_account_id = os.environ.get("CF_ACCOUNT_ID", "").strip()
+    cf_api_token = os.environ.get("CF_API_TOKEN", "").strip()
+    api_url = (
+        f"https://api.cloudflare.com/client/v4/accounts/{cf_account_id}/ai/run/{CF_IMAGE_MODEL}"
+        if cf_account_id
+        else ""
+    )
+    headers = {
+        "Authorization": f"Bearer {cf_api_token}",
+        "Content-Type": "application/json",
+    }
+
+    image_paths: list[Path] = []
+    for idx, seg in enumerate(segments[:4], start=1):
+        out_path = work_dir / f"manga_{idx}.png"
+        prompt = (
+            f"{seg.get('image_prompt', 'Original dark anime warrior silhouette')}, "
+            f"{style}, monochrome black-and-white Japanese manga ink panel with dramatic cross-hatching, "
+            "selective crimson red glowing eyes or aura, high contrast, PG-13, no text, no speech bubbles, no watermark"
+        )
+        generated = False
+
+        if cf_account_id and cf_api_token:
+            for attempt in range(2):
+                try:
+                    resp = requests.post(
+                        api_url,
+                        headers=headers,
+                        json={"prompt": prompt},
+                        timeout=60,
+                    )
+                    if resp.status_code == 200:
+                        content_type = resp.headers.get("Content-Type", "").lower()
+                        if "application/json" in content_type:
+                            data = resp.json()
+                            b64_img = (data.get("result") or {}).get("image")
+                            if b64_img:
+                                out_path.write_bytes(base64.b64decode(b64_img))
+                                generated = True
+                        elif resp.content[:4] in {b"\x89PNG", b"\xff\xd8\xff\xe0", b"\xff\xd8\xff\xe1"}:
+                            out_path.write_bytes(resp.content)
+                            generated = True
+
+                        if generated:
+                            print(f"[Hermes][Step 2] Generated AI Manga panel {idx}/4 via Cloudflare Workers AI.")
+                            break
+
+                    print(f"[Hermes][Step 2] CF AI panel {idx} HTTP {resp.status_code}: {resp.text[:140]}")
+                    if resp.status_code == 400 and "8007" in resp.text and attempt == 0:
+                        prompt = (
+                            f"Original dark anime manga silhouette in {style} style, glowing crimson aura, "
+                            "dramatic ink shadows, monochrome and red contrast, PG-13, no text, no watermark"
+                        )
+                        continue
+                    if resp.status_code in {429, 500, 503} and attempt == 0:
+                        time.sleep(4)
+                        continue
+                    break
+                except requests.RequestException as err:
+                    print(f"[Hermes][Step 2] CF AI request error on panel {idx}: {err}")
+                    break
+
+        if not generated:
+            create_fallback_manga_frame(ffmpeg_exe, out_path, idx)
+            print(f"[Hermes][Step 2] Created dark-aura fallback panel {idx}/4.")
+
+        image_paths.append(out_path)
+    return image_paths
+
+
+def get_audio_duration(audio_path: Path) -> float:
+    """Return duration of an audio file in seconds using PyAV."""
+    with av.open(str(audio_path)) as container:
+        if container.duration is not None:
+            return max(1.0, float(container.duration) / av.time_base)
+        stream = container.streams.audio[0]
+        if stream.duration and stream.time_base:
+            return max(1.0, float(stream.duration * stream.time_base))
+    return 12.0
+
+
+async def _synthesize_segment_tts(
+    text: str,
+    voice: str,
+    rate: str,
+    pitch: str,
+    out_mp3: Path,
+) -> list[dict[str, Any]]:
+    """Synthesize a single segment with edge-tts and collect WordBoundary events."""
+    communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch)
+    word_events: list[dict[str, Any]] = []
+    audio_chunks: list[bytes] = []
+
+    async for chunk in communicate.stream():
+        ctype = chunk.get("type")
+        if ctype == "audio":
+            audio_chunks.append(chunk["data"])
+        elif ctype == "WordBoundary":
+            offset_s = float(chunk.get("offset", 0)) / 10_000_000.0
+            dur_s = float(chunk.get("duration", 0)) / 10_000_000.0
+            word_events.append({
+                "text": str(chunk.get("text", "")).strip(),
+                "start": offset_s,
+                "end": offset_s + max(0.15, dur_s),
+            })
+
+    out_mp3.write_bytes(b"".join(audio_chunks))
+    return word_events
+
+
+def write_ass_subtitles(cues: list[dict[str, Any]], ass_path: Path) -> None:
+    """Write dead-center, massive semi-transparent crimson (#CC1E1E) word-by-word .ass subtitles."""
+    # ASS colors use &HAABBGGRR; &H261E1ECC = ~15% transparent deep crimson #CC1E1E
+    header = (
+        "[Script Info]\n"
+        "ScriptType: v4.00+\n"
+        "PlayResX: 1080\n"
+        "PlayResY: 1920\n"
+        "WrapStyle: 2\n"
+        "ScaledBorderAndShadow: yes\n\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
+        "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
+        "Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        "Style: ZeroManaImpact,Impact,180,&H261E1ECC,&H000000FF,&H00000000,&H00000000,"
+        "-1,0,0,0,100,100,2,0,1,0,0,5,40,40,0,1\n\n"
+        "[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    )
+    lines = [header]
+    for cue in cues:
+        start_ts = format_ass_timestamp(cue["start"])
+        end_ts = format_ass_timestamp(cue["end"])
+        text = escape_ass_text(cue["text"])
+        if text:
+            lines.append(f"Dialogue: 0,{start_ts},{end_ts},ZeroManaImpact,,0,0,0,,{text}\n")
+    ass_path.write_text("".join(lines), encoding="utf-8")
+
+
+def split_segment_words_to_cues(text: str, seg_start: float, seg_end: float) -> list[dict[str, Any]]:
+    """Distribute words in screen_text across [seg_start, seg_end] for rapid kinetic typography."""
+    words = [w.strip() for w in re.split(r"\s+", text.strip()) if w.strip()]
+    if not words:
+        return []
+    total_dur = max(0.4, seg_end - seg_start)
+    weights = [max(2, len(re.sub(r"[^A-Za-z0-9]", "", w))) for w in words]
+    total_weight = sum(weights)
+    cues: list[dict[str, Any]] = []
+    cursor = seg_start
+    for w, wt in zip(words, weights):
+        w_dur = total_dur * (wt / total_weight)
+        cues.append({"start": cursor, "end": cursor + w_dur, "text": w})
+        cursor += w_dur
+    cues[-1]["end"] = seg_end
+    return cues
+
+
+def generate_hindi_voice_and_ass(
+    segments: list[dict[str, Any]],
+    voice: str,
+    work_dir: Path,
+    ffmpeg_exe: str,
+) -> tuple[Path, Path, list[dict[str, Any]], float]:
+    """Step 3: Synthesize per-segment Hindi TTS, concatenate audio, and build .ass subtitles."""
+    seg_mp3s: list[Path] = []
+    timed_segments: list[dict[str, Any]] = []
+    cues: list[dict[str, Any]] = []
+    cursor = 0.0
+
+    for idx, seg in enumerate(segments[:4], start=1):
+        seg_mp3 = work_dir / f"voice_seg_{idx}.mp3"
+        word_events = asyncio.run(
+            _synthesize_segment_tts(
+                text=seg["voice_hindi"],
+                voice=voice,
+                rate=DEFAULT_RATE,
+                pitch=DEFAULT_PITCH,
+                out_mp3=seg_mp3,
+            )
+        )
+        seg_dur = get_audio_duration(seg_mp3)
+        seg_start = cursor
+        seg_end = cursor + seg_dur
+        cursor = seg_end
+
+        seg_mp3s.append(seg_mp3)
+        timed_segments.append({
+            **seg,
+            "actual_start_sec": round(seg_start, 3),
+            "actual_end_sec": round(seg_end, 3),
+            "duration_sec": round(seg_dur, 3),
+            "word_count": len(word_events),
+        })
+
+        screen_text = seg.get("screen_text") or seg.get("caption") or "NEVER GIVE UP"
+        cues.extend(split_segment_words_to_cues(screen_text, seg_start, seg_end))
+
+    voice_path = work_dir / "voice.mp3"
+    concat_list = work_dir / "voice_concat.txt"
+    concat_list.write_text(
+        "\n".join(f"file '{p.resolve().as_posix()}'" for p in seg_mp3s),
+        encoding="utf-8",
+    )
+    subprocess.run(
+        [
+            ffmpeg_exe,
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            str(concat_list),
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "192k",
+            str(voice_path),
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+    total_duration = get_audio_duration(voice_path)
+    ass_path = work_dir / "captions.ass"
+    write_ass_subtitles(cues, ass_path)
+    print(f"[Hermes][Step 3] Synthesized Hindi TTS ({voice}, {DEFAULT_RATE}, {DEFAULT_PITCH}) -> {total_duration:.2f}s")
+    return voice_path, ass_path, timed_segments, total_duration
+
+
+def render_short_video(
+    ffmpeg_exe: str,
+    image_paths: list[Path],
+    timed_segments: list[dict[str, Any]],
+    voice_path: Path,
+    ass_path: Path,
+    duration: float,
+    out_mp4: Path,
+) -> None:
+    """Step 4: Render 1080x1920 MP4 with expanding 3-panel manga triptych slit, Ken Burns, .ass kinetic text, and BGM."""
+    fps = 30
+    fade_dur = 0.6
+    n_imgs = len(image_paths)
+    total_frames = max(60, int(round(duration * fps)))
+
+    # Climax crossfade happens for the final segment when 4 panels are available
+    last_seg_dur = float(timed_segments[-1].get("duration_sec", duration * 0.25)) if timed_segments else duration * 0.25
+    triptych_dur = max(3.0, duration - last_seg_dur + fade_dur) if n_imgs >= 4 else duration
+
+    cmd: list[str] = [
+        ffmpeg_exe,
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        f"color=c=#000000:s=1080x1920:r={fps}:d={duration:.3f}",
+        "-f",
+        "lavfi",
+        "-i",
+        f"color=c=#000000:s=1080x960:r={fps}:d={duration:.3f}",
+    ]
+    for img in image_paths:
+        cmd.extend(["-i", str(img)])
+
+    voice_idx = 2 + n_imgs
+    cmd.extend(["-i", str(voice_path)])
+
+    next_idx = voice_idx + 1
+    use_bgm = BGM_PATH.exists()
+    bgm_idx = -1
+    if use_bgm:
+        bgm_idx = next_idx
+        next_idx += 1
+        cmd.extend(["-stream_loop", "-1", "-i", str(BGM_PATH)])
+
+    use_watermark = WATERMARK_PATH.exists()
+    wm_idx = -1
+    if use_watermark:
+        wm_idx = next_idx
+        cmd.extend(["-i", str(WATERMARK_PATH)])
+
+    filter_parts: list[str] = []
+
+    # Build 1080x1120 3-panel horizontal manga triptych from first 3 panels (360x1120 each)
+    triptych_inputs: list[str] = []
+    for i in range(min(3, n_imgs)):
+        in_idx = 2 + i
+        filter_parts.append(
+            f"[{in_idx}:v]scale=360:1120:force_original_aspect_ratio=increase,"
+            f"crop=360:1120,setsar=1[col{i}]"
+        )
+        triptych_inputs.append(f"[col{i}]")
+
+    while len(triptych_inputs) < 3:
+        triptych_inputs.append(triptych_inputs[-1])
+
+    trip_frames = max(30, int(round(triptych_dur * fps)))
+    filter_parts.append(
+        f"{''.join(triptych_inputs)}hstack=inputs=3,"
+        f"scale=1296:1344:force_original_aspect_ratio=increase,crop=1296:1344,"
+        f"zoompan=z='min(zoom+0.0005,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+        f"d={trip_frames}:s=1080x1120:fps={fps},format=yuv420p[trip]"
+    )
+
+    if n_imgs >= 4:
+        climax_idx = 2 + 3
+        climax_frames = max(30, int(round(last_seg_dur * fps)))
+        filter_parts.append(
+            f"[{climax_idx}:v]scale=1296:1344:force_original_aspect_ratio=increase,"
+            f"crop=1296:1344,setsar=1,"
+            f"zoompan=z='min(zoom+0.0008,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            f"d={climax_frames}:s=1080x1120:fps={fps},format=yuv420p[climax]"
+        )
+        xfade_offset = max(1.0, duration - last_seg_dur)
+        filter_parts.append(
+            f"[trip][climax]xfade=transition=fade:duration={fade_dur:.2f}:offset={xfade_offset:.3f}[strip]"
+        )
+    else:
+        filter_parts.append("[trip]null[strip]")
+
+    # Place 1080x1120 manga strip at vertical center (y = 400..1520) on pure black 1080x1920
+    filter_parts.append("[0:v][strip]overlay=x=0:y=(H-h)/2[with_strip]")
+
+    # Expanding cinema slit: top & bottom black matte bars start with a 28px slit at t=0 and open over duration
+    filter_parts.append("[1:v]split=2[topbar][botbar]")
+    filter_parts.append(
+        f"[with_strip][topbar]overlay=x=0:y='-14-(546*min(t/{duration:.3f},1))':eof_action=pass[masked_top]"
+    )
+    filter_parts.append(
+        f"[masked_top][botbar]overlay=x=0:y='974+(546*min(t/{duration:.3f},1))':eof_action=pass[canvas]"
+    )
+
+    if use_watermark:
+        filter_parts.append(f"[{wm_idx}:v]scale=180:-1,format=rgba,colorchannelmixer=aa=0.55[wm]")
+        filter_parts.append("[canvas][wm]overlay=W-w-36:48[with_wm]")
+        pre_sub_label = "[with_wm]"
+    else:
+        pre_sub_label = "[canvas]"
+
+    escaped_ass = escape_ffmpeg_filter_path(ass_path)
+    filter_parts.append(f"{pre_sub_label}ass='{escaped_ass}'[vout]")
+
+    if use_bgm:
+        filter_parts.append(f"[{bgm_idx}:a]volume=0.12[bgm]")
+        filter_parts.append(f"[{voice_idx}:a][bgm]amix=inputs=2:duration=first:dropout_transition=2[amixed]")
+        filter_parts.append("[amixed]loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
+    else:
+        filter_parts.append(f"[{voice_idx}:a]loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
+    audio_map = "[aout]"
+
+    use_nvenc = supports_nvenc(ffmpeg_exe)
+    v_codec_args = (
+        ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "20"]
+        if use_nvenc
+        else ["-c:v", "libx264", "-preset", "veryfast"]
+    )
+
+    cmd.extend([
+        "-filter_complex",
+        ";".join(filter_parts),
+        "-map",
+        "[vout]",
+        "-map",
+        audio_map,
+        *v_codec_args,
+        "-pix_fmt",
+        "yuv420p",
+        "-r",
+        str(fps),
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-shortest",
+        "-movflags",
+        "+faststart",
+        str(out_mp4),
+    ])
+
+    subprocess.run(cmd, check=True)
+    encoder_label = "h264_nvenc (GPU)" if use_nvenc else "libx264 (CPU)"
+    print(f"[Hermes][Step 4] Rendered 1080x1920 {fps}fps MP4 [{encoder_label}] -> {out_mp4}")
+
+
+def run_hermes(
+    topic: str,
+    style: str = DEFAULT_STYLE,
+    voice: str = DEFAULT_VOICE,
+    output_dir: Path = OUTPUT_DIR,
+) -> dict[str, Any]:
+    """Execute the full 4-step Hermes Agent Cloud Studio pipeline and return the manifest."""
+    load_dotenv_file(REPO_ROOT / ".env")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+    slug = slugify(topic)
+    work_dir = WORK_ROOT / slug
+    work_dir.mkdir(parents=True, exist_ok=True)
+    ffmpeg_exe = get_ffmpeg_exe()
+
+    print(f"[Hermes] Starting Cloud Studio pipeline | topic={topic!r} | style={style!r}")
+    package = generate_script(topic, style)
+    print(f"[Hermes][Step 1] Script ready ({package['source']}): {package['title']!r}")
+
+    image_paths = generate_manga_images(package["segments"], style, work_dir, ffmpeg_exe)
+    voice_path, ass_path, timed_segments, duration = generate_hindi_voice_and_ass(
+        package["segments"], voice, work_dir, ffmpeg_exe
+    )
+
+    out_mp4 = output_dir / f"{slug}.mp4"
+    out_meta = output_dir / f"{slug}.json"
+    render_short_video(ffmpeg_exe, image_paths, timed_segments, voice_path, ass_path, duration, out_mp4)
+
+    script_json_path = work_dir / f"{slug}_script.json"
+    script_txt_path = work_dir / f"{slug}_script.txt"
+    full_hindi_script = " ".join(s["voice_hindi"] for s in timed_segments)
+    script_txt_path.write_text(full_hindi_script, encoding="utf-8")
+
+    meta_payload = {
+        "title": package["title"][:100],
+        "description": package["description"],
+        "tags": package.get("tags", []),
+        "pinned_comment": package.get("pinned_comment", ""),
+        "topic": topic,
+        "style": style,
+        "source": package["source"],
+        "segments": timed_segments,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    meta_text = json.dumps(meta_payload, indent=2, ensure_ascii=False)
+    out_meta.write_text(meta_text, encoding="utf-8")
+    script_json_path.write_text(meta_text, encoding="utf-8")
+
+    manifest = {
+        "slug": slug,
+        "topic": topic,
+        "style": style,
+        "title": meta_payload["title"],
+        "duration_seconds": round(duration, 2),
+        "script_path": str(script_json_path),
+        "script_txt_path": str(script_txt_path),
+        "ass_path": str(ass_path),
+        "image_paths": [str(p) for p in image_paths],
+        "voice_path": str(voice_path),
+        "video_path": str(out_mp4),
+        "metadata_path": str(out_meta),
+        "created_at": meta_payload["created_at"],
+    }
+    LATEST_MANIFEST.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    return manifest
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="ZeroManaHQ Cloud Studio - Hermes Agent")
+    parser.add_argument(
+        "--topic",
+        default=os.environ.get("TOPIC", "Asta Nobody to Everything Motivation in Hindi"),
+        help="Video topic",
+    )
+    parser.add_argument(
+        "--style",
+        default=os.environ.get("STYLE", DEFAULT_STYLE),
+        help="Visual & narrative style (e.g. dark-anime-motivation)",
+    )
+    parser.add_argument("--voice", default=DEFAULT_VOICE, help="Edge-TTS Hindi voice")
+    parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR, help="Directory for final .mp4 + .json")
+    args = parser.parse_args()
+
+    manifest = run_hermes(
+        topic=args.topic,
+        style=args.style,
+        voice=args.voice,
+        output_dir=args.output_dir,
+    )
+    print(json.dumps(manifest, indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

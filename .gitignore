@@ -1,7 +1,9 @@
 # Secrets & OAuth tokens (never commit)
 .env
 .env.*
+!.env.example
 credentials.json
+service_account.json
 token.json
 client_secret*.json
 *.key
@@ -10,12 +12,21 @@ client_secret*.json
 # Heavy local media, renders & caches
 *.mkv
 *.mp4
+*.cbz
 raw_videos/
 output_shorts/
+RAW footage/
+export/
 cache/
+STYLE refrence/bgm/*.mp3
+
+# Local OS/IDE/agent files
+ZeroManaHQ Studio.lnk
+.agents/
 
 # Python virtualenvs & bytecode
 .venv/
+auto_clipper/.venv/
 __pycache__/
 *.pyc
 .pytest_cache/

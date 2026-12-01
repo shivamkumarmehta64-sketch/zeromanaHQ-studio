@@ -24,7 +24,7 @@ from googleapiclient.http import MediaFileUpload
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_OUTPUT_DIR = REPO_ROOT / "output_shorts"
+DEFAULT_OUTPUT_DIR = REPO_ROOT / "export"
 DEFAULT_CREDENTIALS = REPO_ROOT / "credentials.json"
 DEFAULT_TOKEN = REPO_ROOT / "token.json"
 RETRIABLE_STATUS_CODES = {429, 500, 502, 503, 504}
@@ -73,7 +73,8 @@ def get_authenticated_service(credentials_path: Path, token_path: Path) -> Any:
                     "and save it there (it is gitignored)."
                 )
             flow = InstalledAppFlow.from_client_secrets_file(str(credentials_path), SCOPES)
-            creds = flow.run_local_server(port=0)
+            print("Opening Google OAuth authorization in your browser...", flush=True)
+            creds = flow.run_local_server(port=0, open_browser=True)
         token_path.write_text(creds.to_json(), encoding="utf-8")
 
     return build("youtube", "v3", credentials=creds)
