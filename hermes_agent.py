@@ -390,26 +390,47 @@ async def _synthesize_segment_tts(
     pitch: str,
     out_mp3: Path,
 ) -> list[dict[str, Any]]:
-    """Synthesize a single segment with edge-tts and collect WordBoundary events."""
-    communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch)
-    word_events: list[dict[str, Any]] = []
-    audio_chunks: list[bytes] = []
+    """Synthesize a single segment with edge-tts (with retry + gTTS cloud fallback) and collect WordBoundary events."""
+    voices_to_try = [voice] if voice == "hi-IN-SwaraNeural" else [voice, "hi-IN-SwaraNeural"]
+    for v_try in voices_to_try:
+        for attempt in range(2):
+            try:
+                communicate = edge_tts.Communicate(text=text, voice=v_try, rate=rate, pitch=pitch)
+                word_events: list[dict[str, Any]] = []
+                audio_chunks: list[bytes] = []
 
-    async for chunk in communicate.stream():
-        ctype = chunk.get("type")
-        if ctype == "audio":
-            audio_chunks.append(chunk["data"])
-        elif ctype == "WordBoundary":
-            offset_s = float(chunk.get("offset", 0)) / 10_000_000.0
-            dur_s = float(chunk.get("duration", 0)) / 10_000_000.0
-            word_events.append({
-                "text": str(chunk.get("text", "")).strip(),
-                "start": offset_s,
-                "end": offset_s + max(0.15, dur_s),
-            })
+                async for chunk in communicate.stream():
+                    ctype = chunk.get("type")
+                    if ctype == "audio":
+                        audio_chunks.append(chunk["data"])
+                    elif ctype == "WordBoundary":
+                        offset_s = float(chunk.get("offset", 0)) / 10_000_000.0
+                        dur_s = float(chunk.get("duration", 0)) / 10_000_000.0
+                        word_events.append({
+                            "text": str(chunk.get("text", "")).strip(),
+                            "start": offset_s,
+                            "end": offset_s + max(0.15, dur_s),
+                        })
 
-    out_mp3.write_bytes(b"".join(audio_chunks))
-    return word_events
+                if audio_chunks:
+                    out_mp3.write_bytes(b"".join(audio_chunks))
+                    return word_events
+            except Exception as exc:
+                print(f"[Hermes][TTS] edge-tts ({v_try}) attempt {attempt + 1} failed: {exc}")
+                await asyncio.sleep(1.0)
+
+    # Cloud runner fallback (e.g., GitHub Actions Azure IP blocked by Edge-TTS)
+    from gtts import gTTS
+
+    print("[Hermes][TTS] Falling back to gTTS (hi)...")
+    gTTS(text=text, lang="hi").save(str(out_mp3))
+    dur = probe_audio_duration(out_mp3)
+    words = text.split()
+    step = dur / max(1, len(words))
+    return [
+        {"text": w, "start": i * step, "end": (i + 1) * step}
+        for i, w in enumerate(words)
+    ]
 
 
 def write_ass_subtitles(cues: list[dict[str, Any]], ass_path: Path) -> None:
