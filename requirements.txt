@@ -1,5 +1,6 @@
 av>=13.0.0,<16.0.0
 edge-tts>=7.0.0
+fastapi>=0.115.0
 faster-whisper>=1.1.0
 google-api-python-client>=2.150.0
 google-auth>=2.35.0
@@ -10,6 +11,8 @@ gTTS>=2.5.0
 imageio-ffmpeg>=0.6.0
 librosa>=0.10.2
 opencv-python-headless>=4.10.0
+pywebview>=5.0.0
 requests>=2.32.0
 scenedetect>=0.6.4
+uvicorn>=0.32.0
 yt-dlp>=2025.1.1

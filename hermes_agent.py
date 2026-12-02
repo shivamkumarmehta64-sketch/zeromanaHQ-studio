@@ -40,8 +40,9 @@ WORK_ROOT = CACHE_DIR / "hermes_work"
 LATEST_MANIFEST = CACHE_DIR / "hermes_latest.json"
 WATERMARK_PATH = REPO_ROOT / "STYLE refrence" / "video_watermark.png"
 BGM_PATH = REPO_ROOT / "STYLE refrence" / "bgm.mp3"
+BGM_DIR = REPO_ROOT / "STYLE refrence" / "bgm"
 
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 CF_IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell"
 DEFAULT_VOICE = "hi-IN-MadhurNeural"
 DEFAULT_STYLE = "dark-anime-motivation"
@@ -113,10 +114,10 @@ def escape_ass_text(text: str) -> str:
 
 
 def call_gemini_script(topic: str, style: str, api_key: str) -> dict[str, Any] | None:
-    """Step 1: Call Gemini REST API (gemini-3.8-flash, with gemini-2.5-flash fallback) for 55-60s JSON."""
+    """Step 1: Call Gemini REST API (gemini-2.5-flash with safe fallbacks) for 55-60s JSON."""
     primary_model = os.environ.get("GEMINI_MODEL", GEMINI_MODEL).strip() or GEMINI_MODEL
     models_to_try = [primary_model]
-    for fallback_model in ("gemini-3.7-flash", "gemini-flash-latest"):
+    for fallback_model in ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"):
         if fallback_model not in models_to_try:
             models_to_try.append(fallback_model)
 
@@ -424,7 +425,7 @@ async def _synthesize_segment_tts(
 
     print("[Hermes][TTS] Falling back to gTTS (hi)...")
     gTTS(text=text, lang="hi").save(str(out_mp3))
-    dur = probe_audio_duration(out_mp3)
+    dur = get_audio_duration(out_mp3)
     words = text.split()
     step = dur / max(1, len(words))
     return [
@@ -592,12 +593,17 @@ def render_short_video(
     cmd.extend(["-i", str(voice_path)])
 
     next_idx = voice_idx + 1
-    use_bgm = BGM_PATH.exists()
+    resolved_bgm: Path | None = BGM_PATH if BGM_PATH.exists() else None
+    if resolved_bgm is None and BGM_DIR.exists():
+        tracks = sorted(p for p in BGM_DIR.iterdir() if p.is_file() and p.suffix.lower() in {".mp3", ".wav", ".m4a"})
+        if tracks:
+            resolved_bgm = tracks[0]
+    use_bgm = resolved_bgm is not None
     bgm_idx = -1
     if use_bgm:
         bgm_idx = next_idx
         next_idx += 1
-        cmd.extend(["-stream_loop", "-1", "-i", str(BGM_PATH)])
+        cmd.extend(["-stream_loop", "-1", "-i", str(resolved_bgm)])
 
     use_watermark = WATERMARK_PATH.exists()
     wm_idx = -1

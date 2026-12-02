@@ -204,6 +204,37 @@ def generate_thumbnail(ffmpeg_exe: str, source_video: Path, title_text: str, out
     return out_thumb
 
 
+def _apply_watermark_mask_filter(
+    cur_v: str,
+    zone: str,
+    canvas_w: int,
+    canvas_h: int,
+    filter_parts: list[str],
+) -> str:
+    """Blur out a third-party watermark/handle zone safely using split+crop+gblur+overlay."""
+    z = (zone or "none").strip().lower()
+    if z in {"", "none"}:
+        return cur_v
+    box_w = int(canvas_w * 0.34)
+    box_h = int(canvas_h * 0.085)
+    pad_x = int(canvas_w * 0.04)
+    pad_y = int(canvas_h * 0.05)
+    coords = {
+        "top-left": (pad_x, pad_y),
+        "top-right": (canvas_w - box_w - pad_x, pad_y),
+        "bottom-left": (pad_x, canvas_h - box_h - pad_y),
+        "bottom-right": (canvas_w - box_w - pad_x, canvas_h - box_h - pad_y),
+        "bottom-center": ((canvas_w - box_w) // 2, int(canvas_h * 0.80)),
+    }
+    if z not in coords:
+        return cur_v
+    bx, by = coords[z]
+    filter_parts.append(f"{cur_v}split=2[wm_base][wm_src]")
+    filter_parts.append(f"[wm_src]crop={box_w}:{box_h}:{bx}:{by},gblur=sigma=20[wm_blur]")
+    filter_parts.append(f"[wm_base][wm_blur]overlay={bx}:{by}[with_mask]")
+    return "[with_mask]"
+
+
 def render_remix_transform(
     ffmpeg_exe: str,
     source_video: Path,
@@ -217,6 +248,8 @@ def render_remix_transform(
     bgm_path: Path | None = None,
     style_profile: dict[str, Any] | None = None,
     hook_overlay: Path | None = None,
+    watermark_mask_zone: str = "none",
+    outro_trim_sec: float = 0.0,
 ) -> None:
     """Transform source clips into 1080x1920 ZeroManaHQ Short with style-matched pacing & BGM ducking."""
     fps = 30
@@ -228,7 +261,7 @@ def render_remix_transform(
     z_max = float(prof.get("zoom_punch_max", 0.96))
 
     info = probe_video_info(source_video)
-    src_dur = info["duration"]
+    src_dur = max(2.5, info["duration"] - max(0.0, float(outro_trim_sec or 0.0)))
     is_vertical = info["width"] < info["height"]
 
     active_segments = timed_segments[:8] if timed_segments else [{"duration_sec": duration}]
@@ -328,6 +361,7 @@ def render_remix_transform(
         )
 
     cur_v = "[canvas]"
+    cur_v = _apply_watermark_mask_filter(cur_v, watermark_mask_zone, 1080, 1920, filter_parts)
     if use_hook:
         filter_parts.append(f"{cur_v}[{hook_idx}:v]overlay=0:0:eof_action=pass[with_hook]")
         cur_v = "[with_hook]"
@@ -396,6 +430,133 @@ def render_remix_transform(
     print(f"[Transformer] Rendered [{audio_mode}] [{enc}] -> {out_mp4}")
 
 
+def render_longform_recap(
+    ffmpeg_exe: str,
+    source_video: Path,
+    timed_segments: list[dict[str, Any]],
+    voice_path: Path,
+    ass_path: Path,
+    duration: float,
+    out_mp4: Path,
+    mirror: bool = False,
+    bgm_path: Path | None = None,
+    style_profile: dict[str, Any] | None = None,
+    watermark_mask_zone: str = "none",
+    outro_trim_sec: float = 0.0,
+) -> None:
+    """Render a 16:9 (1920x1080) transformative anime recap/breakdown video with <=3.5s clips."""
+    fps = 30
+    prof = style_profile or {}
+    contrast = float(prof.get("contrast", 1.08))
+    saturation = float(prof.get("saturation", 1.14))
+    brightness = float(prof.get("brightness", 0.015))
+
+    info = probe_video_info(source_video)
+    src_dur = max(2.5, info["duration"] - max(0.0, float(outro_trim_sec or 0.0)))
+
+    # Break total duration into <=3.5s transformative sub-clips for Content ID safety
+    sub_clips: list[tuple[float, float]] = []
+    scenes_t = detect_scene_timestamps(ffmpeg_exe, source_video, max_clips=16)
+    elapsed = 0.0
+    idx = 0
+    while elapsed < duration - 0.2:
+        chunk_d = min(3.4, duration - elapsed)
+        if chunk_d < 1.0 and sub_clips:
+            prev_s, prev_d = sub_clips[-1]
+            sub_clips[-1] = (prev_s, prev_d + chunk_d)
+            break
+        start_t = scenes_t[idx % len(scenes_t)] if scenes_t else ((idx * 4.5) % max(1.0, src_dur - chunk_d))
+        start_t = min(float(start_t), max(0.0, src_dur - chunk_d))
+        sub_clips.append((start_t, chunk_d))
+        elapsed += chunk_d
+        idx += 1
+
+    cmd: list[str] = [ffmpeg_exe, "-y"]
+    for start_t, chunk_d in sub_clips:
+        cmd.extend(["-stream_loop", "-1", "-ss", f"{start_t:.2f}", "-t", f"{chunk_d:.3f}", "-i", str(source_video)])
+
+    voice_idx = len(sub_clips)
+    cmd.extend(["-i", str(voice_path)])
+
+    next_idx = voice_idx + 1
+    use_bgm = bgm_path is not None and bgm_path.exists()
+    bgm_idx = -1
+    if use_bgm:
+        bgm_idx = next_idx
+        next_idx += 1
+        cmd.extend(["-stream_loop", "-1", "-i", str(bgm_path)])
+
+    use_watermark = WATERMARK_PATH.exists()
+    wm_idx = -1
+    if use_watermark:
+        wm_idx = next_idx
+        cmd.extend(["-i", str(WATERMARK_PATH)])
+
+    filter_parts: list[str] = []
+    flip_filter = "hflip," if mirror else ""
+    concat_labels: list[str] = []
+    for i in range(len(sub_clips)):
+        crop_scale = "crop=iw*0.92:ih*0.92:(iw-ow)/2:(ih-oh)/2" if i % 2 == 0 else "crop=iw*0.86:ih*0.86:(iw-ow)/2:(ih-oh)/2"
+        filter_parts.append(
+            f"[{i}:v]{flip_filter}{crop_scale},"
+            f"scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,setsar=1,"
+            f"eq=contrast={contrast:.2f}:saturation={saturation:.2f}:brightness={brightness:.3f},"
+            f"vignette=PI/6,fps={fps},format=yuv420p[c{i}]"
+        )
+        concat_labels.append(f"[c{i}]")
+
+    filter_parts.append(f"{''.join(concat_labels)}concat=n={len(sub_clips)}:v=1:a=0[canvas]")
+    cur_v = _apply_watermark_mask_filter("[canvas]", watermark_mask_zone, 1920, 1080, filter_parts)
+
+    if use_watermark:
+        filter_parts.append(f"[{wm_idx}:v]scale=180:-1,format=rgba,colorchannelmixer=aa=0.82[wm]")
+        filter_parts.append(f"{cur_v}[wm]overlay=W-w-36:32[with_wm]")
+        cur_v = "[with_wm]"
+
+    font_opt = get_ffmpeg_drawtext_font()
+    filter_parts.append(
+        f"{cur_v}drawtext=text='@ZEROMANAHQ':{font_opt}:"
+        f"fontsize=32:fontcolor=white@0.82:borderw=2:bordercolor=black:x=36:y=36[with_handle]"
+    )
+
+    escaped_ass = escape_ffmpeg_filter_path(ass_path)
+    filter_parts.append(f"[with_handle]ass='{escaped_ass}'[vout]")
+
+    filter_parts.append(f"[{voice_idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[speech]")
+    if use_bgm:
+        filter_parts.append("[speech]asplit=2[sp_sc][sp_mix]")
+        filter_parts.append(f"[{bgm_idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=0.20[bgm_pre]")
+        filter_parts.append("[bgm_pre][sp_sc]sidechaincompress=threshold=0.025:ratio=6:attack=25:release=280[bgm_ducked]")
+        filter_parts.append("[sp_mix][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2[amixed]")
+        filter_parts.append("[amixed]loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
+    else:
+        filter_parts.append("[speech]loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
+
+    use_nvenc = supports_nvenc(ffmpeg_exe)
+    v_codec_args = (
+        ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "20"]
+        if use_nvenc
+        else ["-c:v", "libx264", "-preset", "veryfast"]
+    )
+    cmd.extend([
+        "-filter_complex",
+        ";".join(filter_parts),
+        "-map", "[vout]",
+        "-map", "[aout]",
+        *v_codec_args,
+        "-pix_fmt", "yuv420p",
+        "-r", str(fps),
+        "-c:a", "aac",
+        "-b:a", "192k",
+        "-shortest",
+        "-movflags", "+faststart",
+        str(out_mp4),
+    ])
+    subprocess.run(cmd, check=True)
+    enc = "h264_nvenc (GPU)" if use_nvenc else "libx264 (CPU)"
+    print(f"[Transformer] Rendered 16:9 long-form [{enc}] -> {out_mp4}")
+
+
 def run_transformer(
     topic: str,
     mode: str = "ai-recreate",
@@ -408,6 +569,8 @@ def run_transformer(
     bgm: str = "auto",
     storyboard_only: bool = False,
     storyboard_path: Path | None = None,
+    watermark_mask_zone: str = "none",
+    outro_trim_sec: float = 0.0,
 ) -> dict[str, Any]:
     """Run ZeroManaHQ AI Video Transformer with storyboard, HyperFrames, BGM ducking, and 3-Stage QC."""
     load_dotenv_file(REPO_ROOT / ".env")
@@ -427,6 +590,8 @@ def run_transformer(
         if sb.get("source_video"):
             input_video = Path(sb["source_video"])
         url = sb.get("url") or url
+        watermark_mask_zone = str(sb.get("watermark_mask_zone", watermark_mask_zone))
+        outro_trim_sec = float(sb.get("outro_trim_sec", outro_trim_sec))
     else:
         sb = None
 
@@ -485,6 +650,67 @@ def run_transformer(
         }
     else:
         package = generate_script(effective_topic, style)
+
+    if mode == "longform-recap":
+        voice_path, ass_path, timed_segments, duration = generate_hindi_voice_and_ass(
+            package["segments"], voice, work_dir, ffmpeg_exe
+        )
+        out_mp4 = OUTPUT_DIR / f"{slug}_16x9.mp4"
+        out_meta = OUTPUT_DIR / f"{slug}_16x9.json"
+        out_thumb = OUTPUT_DIR / f"{slug}_16x9_thumb.jpg"
+        render_longform_recap(
+            ffmpeg_exe=ffmpeg_exe,
+            source_video=input_video,
+            timed_segments=timed_segments,
+            voice_path=voice_path,
+            ass_path=ass_path,
+            duration=duration,
+            out_mp4=out_mp4,
+            mirror=mirror,
+            bgm_path=bgm_path,
+            style_profile=style_profile,
+            watermark_mask_zone=watermark_mask_zone,
+            outro_trim_sec=outro_trim_sec,
+        )
+        generate_thumbnail(ffmpeg_exe, out_mp4, package["title"], out_thumb)
+        qc = rate_video_three_stages(out_mp4, ffmpeg_exe, package["title"])
+        meta_payload = {
+            "title": package["title"][:100],
+            "description": package["description"],
+            "tags": package.get("tags", []),
+            "pinned_comment": package.get("pinned_comment", ""),
+            "topic": effective_topic,
+            "style": style,
+            "mode": "longform-recap",
+            "audio_mode": "hindi-tts",
+            "bgm": bgm_path.name if bgm_path else "none",
+            "watermark_mask_zone": watermark_mask_zone,
+            "outro_trim_sec": outro_trim_sec,
+            "source": package["source"],
+            "thumbnail_path": str(out_thumb),
+            "segments": timed_segments,
+            "qc": qc,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        out_meta.write_text(json.dumps(meta_payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        manifest = {
+            "slug": f"{slug}_16x9",
+            "topic": effective_topic,
+            "style": style,
+            "mode": "longform-recap",
+            "audio_mode": "hindi-tts",
+            "bgm": bgm_path.name if bgm_path else "none",
+            "title": meta_payload["title"],
+            "duration_seconds": round(duration, 2),
+            "video_path": str(out_mp4),
+            "thumbnail_path": str(out_thumb),
+            "metadata_path": str(out_meta),
+            "qc": qc,
+            "created_at": meta_payload["created_at"],
+        }
+        LATEST_MANIFEST.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+        prune_cache()
+        return manifest
 
     if mode == "manga-to-short":
         panels = load_manga_images(input_video, work_dir)
@@ -609,6 +835,8 @@ def run_transformer(
         bgm_path=bgm_path,
         style_profile=style_profile,
         hook_overlay=hook_overlay,
+        watermark_mask_zone=watermark_mask_zone,
+        outro_trim_sec=outro_trim_sec,
     )
     generate_thumbnail(ffmpeg_exe, out_mp4, package["title"], out_thumb)
     qc = rate_video_three_stages(out_mp4, ffmpeg_exe, package["title"])
@@ -662,12 +890,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="ZeroManaHQ AI Video Transformer & Copyright-Safe Editor")
     parser.add_argument("--topic", default=os.environ.get("TOPIC", "Asta Nobody to Everything Motivation in Hindi"))
     parser.add_argument("--style", default=os.environ.get("STYLE", DEFAULT_STYLE))
-    parser.add_argument("--mode", choices=["ai-recreate", "remix-transform", "manga-to-short"], default="ai-recreate")
+    parser.add_argument("--mode", choices=["ai-recreate", "remix-transform", "manga-to-short", "longform-recap"], default="ai-recreate")
     parser.add_argument("--input", type=Path, default=None, help="Source video path for remix-transform mode")
     parser.add_argument("--url", default=None, help="Instagram Reel / YouTube / TikTok / X URL to download & remix")
     parser.add_argument("--audio-mode", choices=["hindi-tts", "english-dub"], default="hindi-tts")
     parser.add_argument("--bgm", default="auto", help="BGM filename in STYLE refrence/bgm/, 'auto', or 'none'")
     parser.add_argument("--mirror", action="store_true", help="Horizontally mirror source clips in remix-transform")
+    parser.add_argument("--watermark-mask", default="none", help="Blur zone for source watermarks (none, top-left, top-right, bottom-left, bottom-right, bottom-center)")
+    parser.add_argument("--outro-trim", type=float, default=0.0, help="Trim trailing outro seconds from source video")
     parser.add_argument("--voice", default=DEFAULT_VOICE)
     parser.add_argument("--storyboard-only", action="store_true", help="Generate editable storyboard_latest.json only")
     parser.add_argument("--storyboard", type=Path, default=None, help="Render from an edited storyboard JSON")
@@ -685,6 +915,8 @@ def main() -> None:
         bgm=args.bgm,
         storyboard_only=args.storyboard_only,
         storyboard_path=args.storyboard,
+        watermark_mask_zone=args.watermark_mask,
+        outro_trim_sec=args.outro_trim,
     )
     print(json.dumps(manifest, indent=2, ensure_ascii=False))
 

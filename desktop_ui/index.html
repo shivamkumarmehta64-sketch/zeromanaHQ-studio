@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ZeroManaHQ Studio</title>
+  <link rel="icon" type="image/png" href="/assets/logo.png" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="studio-shell">
+    <!-- YT Studio Sidebar -->
+    <aside class="sidebar">
+      <div class="channel-header">
+        <img src="/assets/logo.png" alt="ZeroManaHQ" class="avatar" />
+        <div class="channel-name">ZeroManaHQ</div>
+        <div class="channel-sub" id="sb-channel-sub">109 subscribers · Studio</div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-btn active" data-view="dashboard">
+          <span class="ico">▤</span><span>Dashboard</span>
+        </button>
+        <button class="nav-btn" data-view="editor">
+          <span class="ico">✦</span><span>Create &amp; Edit</span>
+        </button>
+        <button class="nav-btn" data-view="content">
+          <span class="ico">▶</span><span>Content</span>
+        </button>
+        <button class="nav-btn" data-view="trends">
+          <span class="ico">↗</span><span>Trends</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <div class="engine-status" id="engine-status">
+          <span class="dot"></span>
+          <span id="engine-status-text">Idle</span>
+        </div>
+        <button class="nav-btn" onclick="openSettings()">
+          <span class="ico">⚙</span><span>Settings</span>
+        </button>
+        <button class="nav-btn" onclick="openExportFolder()">
+          <span class="ico">📁</span><span>Export Folder</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Workspace -->
+    <div class="workspace">
+      <header class="topbar">
+        <div class="top-title">
+          <h1 id="page-title">Channel dashboard</h1>
+          <div class="env-strip" id="env-pills"></div>
+        </div>
+        <div class="top-actions">
+          <button class="btn primary" onclick="switchView('editor')">+ Create</button>
+        </div>
+      </header>
+
+      <main class="main-scroll">
+        <!-- 1. DASHBOARD -->
+        <section class="view active" id="view-dashboard">
+          <div class="dash-grid">
+            <!-- Col 1: Latest Export -->
+            <div class="card">
+              <div class="card-head">
+                <h2>Latest export</h2>
+                <button class="btn ghost sm" onclick="switchView('content')">All exports →</button>
+              </div>
+              <div id="dash-latest-box" class="latest-box">
+                <div class="muted">No exports found yet.</div>
+              </div>
+            </div>
+
+            <!-- Col 2: Channel Analytics -->
+            <div class="card">
+              <div class="card-head">
+                <h2>Channel analytics</h2>
+                <button class="btn ghost sm" onclick="loadChannel(true)">↻ Sync YT</button>
+              </div>
+              <div class="stat-row">
+                <div><div class="stat-lbl">Subscribers</div><div class="stat-val" id="kpi-subs">—</div></div>
+                <div><div class="stat-lbl">Shorts Views</div><div class="stat-val" id="kpi-views">—</div></div>
+                <div><div class="stat-lbl">Top Short</div><div class="stat-val" id="kpi-top">—</div></div>
+              </div>
+              <div class="divider"></div>
+              <div class="sub-label">Top Franchise Share</div>
+              <div id="franchise-bars" class="bars"></div>
+              <div class="divider"></div>
+              <ul id="dash-insights" class="clean-list"></ul>
+            </div>
+
+            <!-- Col 3: Quick AI Actions -->
+            <div class="card">
+              <div class="card-head">
+                <h2>Quick AI workflows</h2>
+              </div>
+              <div class="action-stack">
+                <button class="action-tile" onclick="quickLaunch('remix-transform')">
+                  <strong>📱 IG Reel → Safe Short</strong>
+                  <span>Download Reel, study cuts, blur watermark &amp; replace with Hindi VO + BGM.</span>
+                </button>
+                <button class="action-tile" onclick="quickLaunch('longform-recap')">
+                  <strong>🎥 Video → 16:9 Recap</strong>
+                  <span>Slice video into &le;3.4s transformative clips with narration &amp; subtitles.</span>
+                </button>
+                <button class="action-tile" onclick="quickLaunch('manga-to-short')">
+                  <strong>📖 Manga / .CBZ → Short</strong>
+                  <span>Smart panel slicer with Ken Burns motion &amp; kinetic captions.</span>
+                </button>
+                <button class="action-tile" onclick="quickLaunch('ai-recreate')">
+                  <strong>✨ Original AI Manga Short</strong>
+                  <span>Gemini Hindi script + Flux B&amp;W crimson panels + cinema slit.</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. CREATE & EDIT -->
+        <section class="view" id="view-editor">
+          <div class="card command-bar">
+            <div class="cmd-row">
+              <div class="field grow">
+                <label>Instagram Reel / YouTube URL</label>
+                <input id="ed-url" type="text" placeholder="Paste Reel or Video URL..." oninput="onConfigChange()" />
+              </div>
+              <div class="field" style="width:230px">
+                <label>Or Local File / Manga Folder</label>
+                <select id="ed-source" onchange="onSourcePick()">
+                  <option value="">— Local RAW / Downloaded —</option>
+                </select>
+              </div>
+              <div class="field" style="width:190px">
+                <label>Format</label>
+                <select id="ed-mode" onchange="onConfigChange()">
+                  <option value="remix-transform">9:16 Safe Short</option>
+                  <option value="longform-recap">16:9 Full Recap</option>
+                  <option value="manga-to-short">9:16 Manga Short</option>
+                  <option value="ai-recreate">9:16 AI Original</option>
+                </select>
+              </div>
+              <div class="cmd-btns">
+                <button class="btn blue" onclick="runStudy()">🔍 AI Study</button>
+                <button class="btn primary" onclick="runRender()">▶ Render</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="editor-grid">
+            <div class="editor-left">
+              <div class="card">
+                <div class="card-head">
+                  <h2>Preview</h2>
+                  <div class="btn-group">
+                    <button class="btn ghost sm" onclick="onSourcePick()">Source</button>
+                    <button class="btn ghost sm" onclick="previewLatest()">Rendered</button>
+                  </div>
+                </div>
+                <div class="monitor">
+                  <video id="ed-player" controls playsinline></video>
+                  <div class="mask-box" id="mask-box">MASK → @ZEROMANAHQ</div>
+                  <img src="/assets/watermark.png" alt="" class="wm-preview" />
+                </div>
+                <div class="study-note" id="study-note">
+                  Paste a Reel/video URL and click <strong>AI Study</strong> to auto-detect cuts, watermarks, and generate your script.
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <h2>Audio, Brand &amp; Copyright</h2>
+                  <span class="guard-pill" id="ed-guard-pill">—</span>
+                </div>
+                <div class="form-grid">
+                  <div class="field full">
+                    <label>Title / Topic</label>
+                    <input id="ed-topic" type="text" value="Why Sukuna Held Back Against Mahoraga (Hindi)" />
+                  </div>
+                  <div class="field">
+                    <label>Audio</label>
+                    <select id="ed-audio" onchange="onConfigChange()">
+                      <option value="hindi-tts">Hindi AI Voice (Safe)</option>
+                      <option value="english-dub">Keep Source Audio</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label>Voice</label>
+                    <select id="ed-voice">
+                      <option value="hi-IN-MadhurNeural">Madhur (Hindi Male)</option>
+                      <option value="hi-IN-SwaraNeural">Swara (Hindi Female)</option>
+                      <option value="en-US-AndrewNeural">Andrew (English)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label>Mask Watermark</label>
+                    <select id="ed-mask" onchange="onConfigChange()">
+                      <option value="none">None</option>
+                      <option value="bottom-center">Bottom-Center</option>
+                      <option value="bottom-right">Bottom-Right</option>
+                      <option value="bottom-left">Bottom-Left</option>
+                      <option value="top-left">Top-Left</option>
+                      <option value="top-right">Top-Right</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label>BGM Ducking</label>
+                    <select id="ed-bgm" onchange="onConfigChange()">
+                      <option value="auto">Auto Ducking</option>
+                      <option value="none">None</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label>Trim Outro (sec)</label>
+                    <input id="ed-trim" type="number" min="0" max="10" step="0.5" value="0" />
+                  </div>
+                  <div class="field check-wrap">
+                    <label><input id="ed-mirror" type="checkbox" onchange="onConfigChange()" /> Mirror Flip</label>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="editor-right">
+              <div class="card timeline-card">
+                <div class="card-head">
+                  <h2>Timeline &amp; Script (4-Beat Retention Arc)</h2>
+                  <div class="btn-group">
+                    <button class="btn ghost sm" onclick="addSegment()">+ Beat</button>
+                    <button class="btn sm" onclick="saveTimeline()">Save</button>
+                  </div>
+                </div>
+                <div class="segments-list" id="segments-list"></div>
+              </div>
+
+              <details class="card console-drawer" id="console-drawer">
+                <summary class="console-summary">
+                  <span>Live Engine Log</span>
+                  <span id="job-badge" class="muted">idle</span>
+                </summary>
+                <pre class="console-pre" id="job-log">Ready.</pre>
+              </details>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. CONTENT -->
+        <section class="view" id="view-content">
+          <div class="content-tabs">
+            <button class="tab-btn active" id="tab-btn-exports" onclick="switchContentTab('exports')">Studio Exports</button>
+            <button class="tab-btn" id="tab-btn-channel" onclick="switchContentTab('channel')">YouTube Channel (66)</button>
+            <input id="content-search" type="text" placeholder="Filter videos..." oninput="renderContentViews()" style="max-width:250px;margin-left:auto" />
+          </div>
+
+          <div class="content-split" id="content-tab-exports">
+            <div class="card table-card">
+              <table>
+                <thead>
+                  <tr><th>Video</th><th>Mode</th><th>QC</th><th>Copyright</th><th>Status</th></tr>
+                </thead>
+                <tbody id="exports-tbody"></tbody>
+              </table>
+            </div>
+
+            <div class="card inspector" id="export-inspector">
+              <div class="card-head">
+                <h2>Video Details &amp; Checks</h2>
+              </div>
+              <video id="insp-player" controls playsinline></video>
+              <div id="insp-meta" class="insp-meta">Select a rendered video from the left table.</div>
+              <div id="insp-checks" class="checks-list"></div>
+              <div class="insp-actions">
+                <button class="btn primary" onclick="uploadExportYT()">📤 Upload Private to YT</button>
+                <button class="btn" onclick="uploadExportDrive()">☁️ Backup Drive</button>
+                <button class="btn danger" onclick="deleteExport()">🗑 Delete</button>
+              </div>
+              <div class="divider"></div>
+              <div class="yt-check-row">
+                <input id="yt-check-id" type="text" placeholder="Check YT Video ID status (e.g. zw_E5rCv6fc)" />
+                <button class="btn sm" onclick="checkYTStatus()">Check</button>
+              </div>
+              <pre class="console-pre" id="yt-check-out" style="display:none"></pre>
+            </div>
+          </div>
+
+          <div class="card table-card" id="content-tab-channel" style="display:none">
+            <table>
+              <thead>
+                <tr><th>Video Title</th><th>Type</th><th>Franchise</th><th>Views</th><th>Action</th></tr>
+              </thead>
+              <tbody id="channel-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 4. TRENDS -->
+        <section class="view" id="view-trends">
+          <div class="card">
+            <div class="cmd-row">
+              <div class="field grow">
+                <label>Search YouTube Anime Niche</label>
+                <input id="trend-q" type="text" value="jujutsu kaisen shorts hindi explanation" />
+              </div>
+              <div class="cmd-btns">
+                <button class="btn primary" onclick="loadTrends(true)">🔎 Search Trends</button>
+              </div>
+            </div>
+            <div class="chips">
+              <button class="chip" onclick="presetTrend('jujutsu kaisen shorts hindi')">JJK Hindi</button>
+              <button class="chip" onclick="presetTrend('solo leveling hindi explained')">Solo Leveling</button>
+              <button class="chip" onclick="presetTrend('black clover asta shorts')">Black Clover</button>
+              <button class="chip" onclick="presetTrend('one piece hidden detail shorts')">One Piece</button>
+              <button class="chip" onclick="presetTrend('anime recap hindi explained')">Hindi Recaps</button>
+            </div>
+            <div class="trends-grid" id="trends-grid"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h2>High-Retention Proven Templates</h2></div>
+            <div class="formats-grid" id="formats-grid"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-bg" id="settings-modal">
+    <div class="modal card">
+      <div class="card-head">
+        <h2>Studio Settings &amp; Integrations</h2>
+        <button class="btn ghost sm" onclick="closeSettings()">✕</button>
+      </div>
+      <div class="form-grid">
+        <div class="field full"><label>GEMINI_API_KEY</label><input id="set-gemini" type="password" placeholder="Leave blank to keep existing" /></div>
+        <div class="field"><label>GEMINI_MODEL</label><input id="set-model" type="text" value="gemini-2.5-flash" /></div>
+        <div class="field"><label>YTDLP_COOKIES_BROWSER</label><input id="set-cookies" type="text" placeholder="edge or chrome" /></div>
+        <div class="field"><label>CF_ACCOUNT_ID</label><input id="set-cf-id" type="text" placeholder="Cloudflare Account ID" /></div>
+        <div class="field"><label>CF_API_TOKEN</label><input id="set-cf-token" type="password" placeholder="Cloudflare Token" /></div>
+        <div class="field"><label>GOOGLE_CLIENT_ID</label><input id="set-g-id" type="text" placeholder="Optional override" /></div>
+        <div class="field"><label>GOOGLE_CLIENT_SECRET</label><input id="set-g-sec" type="password" placeholder="Optional override" /></div>
+        <div class="field full"><label>GOOGLE_REFRESH_TOKEN</label><input id="set-g-ref" type="password" placeholder="Optional override" /></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" onclick="runAction('oauth')">🔑 Setup Google OAuth</button>
+        <button class="btn" onclick="runAction('analyze_style')">🎨 Analyze STYLE refrence/</button>
+        <button class="btn primary" onclick="saveSettings()">Save Keys</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

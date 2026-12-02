@@ -107,9 +107,9 @@ def rate_video_three_stages(video_path: Path, ffmpeg_exe: str, topic: str = "") 
             b64 = base64.b64encode(frames[stage].read_bytes()).decode("ascii")
             parts.append({"inline_data": {"mime_type": "image/jpeg", "data": b64}})
 
-        primary_model = os.environ.get("GEMINI_VISION_MODEL", "gemini-flash-latest").strip() or "gemini-flash-latest"
+        primary_model = os.environ.get("GEMINI_VISION_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
         models = [primary_model]
-        for fb in ("gemini-3.8-flash", "gemini-3.7-flash", "gemini-2.5-flash"):
+        for fb in ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"):
             if fb not in models:
                 models.append(fb)
         last_status = "unknown"
