@@ -17,12 +17,14 @@ from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
-REPO_ROOT = Path(__file__).resolve().parent
+from app_paths import REPO_ROOT
+
 TOKEN_PATH = REPO_ROOT / "token.json"
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 SCOPES = [
     "https://www.googleapis.com/auth/drive.file",
-    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube.force-ssl",
+    "https://www.googleapis.com/auth/yt-analytics.readonly",
 ]
 
 
@@ -134,6 +136,35 @@ def get_oauth_credentials(scopes: list[str] | None = None) -> Credentials | None
     return creds
 
 
+def get_oauth_scope_status() -> dict[str, Any]:
+    """Inspect local OAuth credential scopes without making network requests."""
+    configured = has_oauth_config()
+    if not configured:
+        return {
+            "configured": False,
+            "drive": False,
+            "upload": False,
+            "studio_manage": False,
+            "analytics": False,
+            "needs_reauth": False,
+        }
+    token_data = _load_token_json()
+    raw_scopes = list(token_data.get("scopes") or SCOPES) if token_data else list(SCOPES)
+    joined = " ".join(raw_scopes)
+    drive_ok = "drive.file" in joined
+    studio_ok = "youtube.force-ssl" in joined
+    upload_ok = studio_ok or ("youtube.upload" in joined)
+    analytics_ok = "yt-analytics.readonly" in joined
+    return {
+        "configured": True,
+        "drive": drive_ok,
+        "upload": upload_ok,
+        "studio_manage": studio_ok,
+        "analytics": analytics_ok,
+        "needs_reauth": not (studio_ok and analytics_ok),
+    }
+
+
 def get_drive_service() -> Any | None:
     """Return an authenticated Google Drive v3 service, or None if OAuth env vars are missing."""
     creds = get_oauth_credentials(["https://www.googleapis.com/auth/drive.file"])
@@ -143,8 +174,26 @@ def get_drive_service() -> Any | None:
 
 
 def get_youtube_service() -> Any | None:
-    """Return an authenticated YouTube Data API v3 service, or None if OAuth env vars are missing."""
-    creds = get_oauth_credentials(["https://www.googleapis.com/auth/youtube.upload"])
+    """Return an authenticated YouTube Data API v3 service (supports both legacy upload & full Studio tokens)."""
+    creds = get_oauth_credentials(["https://www.googleapis.com/auth/youtube.force-ssl"])
+    if creds is None:
+        creds = get_oauth_credentials(["https://www.googleapis.com/auth/youtube.upload"])
     if creds is None:
         return None
     return build("youtube", "v3", credentials=creds)
+
+
+def get_youtube_studio_service() -> Any | None:
+    """Return a full read/write YouTube Data API v3 service (requires youtube.force-ssl scope)."""
+    creds = get_oauth_credentials(["https://www.googleapis.com/auth/youtube.force-ssl"])
+    if creds is None:
+        return None
+    return build("youtube", "v3", credentials=creds)
+
+
+def get_youtube_analytics_service() -> Any | None:
+    """Return an authenticated YouTube Analytics API v2 service (requires yt-analytics.readonly scope)."""
+    creds = get_oauth_credentials(["https://www.googleapis.com/auth/yt-analytics.readonly"])
+    if creds is None:
+        return None
+    return build("youtubeAnalytics", "v2", credentials=creds)

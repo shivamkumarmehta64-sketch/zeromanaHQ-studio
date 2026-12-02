@@ -1,8 +1,8 @@
 """ZeroManaHQ Cloud Studio - One-Time OAuth 2.0 Refresh Token Setup Helper.
 
-Run this script once locally to authorize both Google Drive (drive.file) and
-YouTube (youtube.upload) and obtain your GOOGLE_REFRESH_TOKEN for GitHub Secrets
-and .env.
+Run this script once locally to authorize Google Drive (drive.file), YouTube Studio
+management (youtube.force-ssl), and YouTube Analytics (yt-analytics.readonly)
+to obtain your GOOGLE_REFRESH_TOKEN for GitHub Secrets and .env.
 
 Usage:
   python setup_oauth.py
@@ -17,9 +17,9 @@ from pathlib import Path
 
 from google_auth_oauthlib.flow import InstalledAppFlow
 
+from app_paths import REPO_ROOT
 from google_auth import SCOPES, TOKEN_PATH, load_dotenv_file, update_dotenv_keys
 
-REPO_ROOT = Path(__file__).resolve().parent
 DEFAULT_CREDENTIALS = REPO_ROOT / "credentials.json"
 
 
@@ -65,7 +65,7 @@ def main() -> None:
             "or set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env."
         )
 
-    print("Opening browser for Google OAuth consent (Drive + YouTube scopes)...")
+    print("Opening browser for Google OAuth consent (Drive + YouTube Studio + Analytics scopes)...")
     creds = flow.run_local_server(
         port=args.port,
         access_type="offline",

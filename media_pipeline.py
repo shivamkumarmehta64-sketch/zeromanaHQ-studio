@@ -1,20 +1,23 @@
-"""ZeroManaHQ — Modular Media Pipeline Helpers.
+"""ZeroManaHQ — Modular Media Pipeline Helpers (YouTube Create-Inspired Engine).
 
 Provides resource-safe, cross-platform (Windows + Linux/Cloud) building blocks:
 - Cross-platform font resolution (Windows Impact / Linux DejaVuSans-Bold)
-- BGM library discovery (`STYLE refrence/bgm/*.mp3`) + synthetic dark ambient fallback
-- Librosa beat-sync timestamps
-- Faster-Whisper English Dub transcription -> .ass captions (unloads model immediately)
-- OpenCV lightweight face-center detection for smart 9:16 reframing
-- HyperFrames kinetic hook overlay renderer (`--format webm --low-memory-mode`)
-- Cache pruning to protect tight disk space
+- Aspect ratio presets (9:16 Shorts, 16:9 Long-Form, 1:1 Square) & quality scaling
+- YouTube Create-style Filters, Effects, 14 FFmpeg xfade Transitions, & Sticker Badges
+- Styled .ass Captions (5 presets + auto-positioning + Faster-Whisper Auto-Captions)
+- BGM library discovery, Librosa Find-Beats & waveform extraction (cached)
+- Audio Cleanup (FFmpeg afftdn + highpass + compressor), Volume Mix, Fade-Out, & Ducking
+- Browser/mic custom Voiceover transcode & normalization
+- OpenCV face-center detection, HyperFrames hook overlay, & cache pruning
 """
 
 from __future__ import annotations
 
 import gc
 import html
+import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -23,15 +26,694 @@ from typing import Any
 import av
 import cv2
 import librosa
+import numpy as np
 
-from hermes_agent import escape_ass_text, format_ass_timestamp
+from app_paths import BUNDLE_DIR, REPO_ROOT, resolve_style_asset
 
-REPO_ROOT = Path(__file__).resolve().parent
 STYLE_DIR = REPO_ROOT / "STYLE refrence"
 BGM_DIR = STYLE_DIR / "bgm"
 LEGACY_BGM = STYLE_DIR / "bgm.mp3"
 CACHE_DIR = REPO_ROOT / "cache"
+BGM_CACHE_PATH = CACHE_DIR / "bgm_beats_cache.json"
+BRAND_KIT_PATH = STYLE_DIR / "brand_kit.json"
 
+DEFAULT_BRAND_KIT: dict[str, Any] = {
+    "handle": "@ZEROMANAHQ",
+    "accent_color": "#FF2D38",
+    "watermark_opacity": 0.82,
+    "watermark_position": "top-right",
+    "default_caption_style": "crimson-impact",
+    "default_filter": "studio",
+    "default_font": "Impact",
+}
+
+
+def load_brand_kit() -> dict[str, Any]:
+    """Load Clipchamp-style channel Brand Kit settings with safe defaults."""
+    for cand in (BRAND_KIT_PATH, BUNDLE_DIR / "STYLE refrence" / "brand_kit.json"):
+        if cand.exists():
+            try:
+                data = json.loads(cand.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return {**DEFAULT_BRAND_KIT, **data}
+            except Exception:
+                pass
+    return dict(DEFAULT_BRAND_KIT)
+
+
+def save_brand_kit(payload: dict[str, Any]) -> dict[str, Any]:
+    """Persist channel Brand Kit into STYLE refrence/brand_kit.json."""
+    STYLE_DIR.mkdir(parents=True, exist_ok=True)
+    merged = {**load_brand_kit(), **{k: v for k, v in payload.items() if k in DEFAULT_BRAND_KIT}}
+    BRAND_KIT_PATH.write_text(json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8")
+    return merged
+
+
+# ---------------------------------------------------------------------------
+# ASS Subtitle Formatting & YouTube Create Caption Style Presets
+# ---------------------------------------------------------------------------
+
+def format_ass_timestamp(seconds: float) -> str:
+    """Format seconds as ASS timestamp H:MM:SS.cs."""
+    total_cs = max(0, int(round(seconds * 100)))
+    cs = total_cs % 100
+    total_s = total_cs // 100
+    s = total_s % 60
+    total_m = total_s // 60
+    m = total_m % 60
+    h = total_m // 60
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def escape_ass_text(text: str) -> str:
+    """Sanitize text for ASS Dialogue lines."""
+    clean = re.sub(r"\s+", " ", text.replace("\n", " ")).strip().upper()
+    return clean.replace("{", "(").replace("}", ")")
+
+
+CAPTION_PRESETS: dict[str, dict[str, Any]] = {
+    "crimson-impact": {
+        "label": "Crimson Impact",
+        "font": "Impact",
+        "fontsize_9x16": 150,
+        "fontsize_16x9": 96,
+        "primary": "&H261E1ECC",
+        "outline": "&H00000000",
+        "back": "&H00000000",
+        "border_style": 1,
+        "outline_w": 3,
+        "shadow": 2,
+        "default_pos": "center",
+    },
+    "yt-clean": {
+        "label": "YT Clean Pill",
+        "font": "Arial",
+        "fontsize_9x16": 64,
+        "fontsize_16x9": 52,
+        "primary": "&H00FFFFFF",
+        "outline": "&H90000000",
+        "back": "&H90000000",
+        "border_style": 3,
+        "outline_w": 12,
+        "shadow": 0,
+        "default_pos": "bottom",
+    },
+    "neon-cyan": {
+        "label": "Neon Cyan Pop",
+        "font": "Impact",
+        "fontsize_9x16": 86,
+        "fontsize_16x9": 64,
+        "primary": "&H00FFFF00",
+        "outline": "&H00120808",
+        "back": "&H80000000",
+        "border_style": 1,
+        "outline_w": 5,
+        "shadow": 3,
+        "default_pos": "bottom",
+    },
+    "gold-anime": {
+        "label": "Gold Anime Sub",
+        "font": "Impact",
+        "fontsize_9x16": 84,
+        "fontsize_16x9": 62,
+        "primary": "&H0032D4FF",
+        "outline": "&H00000000",
+        "back": "&H96000000",
+        "border_style": 1,
+        "outline_w": 6,
+        "shadow": 3,
+        "default_pos": "bottom",
+    },
+    "minimal-white": {
+        "label": "Minimal Bold",
+        "font": "Arial",
+        "fontsize_9x16": 72,
+        "fontsize_16x9": 56,
+        "primary": "&H00FFFFFF",
+        "outline": "&H00000000",
+        "back": "&H80000000",
+        "border_style": 1,
+        "outline_w": 4,
+        "shadow": 2,
+        "default_pos": "bottom",
+    },
+}
+
+
+def build_ass_header(
+    caption_style: str = "crimson-impact",
+    caption_position: str = "auto",
+    play_res_x: int = 1080,
+    play_res_y: int = 1920,
+    font_scale: float = 1.0,
+    style_name: str = "ZeroManaImpact",
+) -> str:
+    """Build an ASS header calibrated for aspect ratio, style preset, and safe zone."""
+    preset = CAPTION_PRESETS.get(caption_style, CAPTION_PRESETS["crimson-impact"])
+    is_landscape = play_res_x > play_res_y
+    base_size = preset["fontsize_16x9"] if is_landscape else preset["fontsize_9x16"]
+    if play_res_y < 1000:
+        base_size = int(base_size * 0.68)
+    font_size = max(28, int(round(base_size * max(0.6, min(1.5, float(font_scale or 1.0))))))
+
+    pos = (caption_position or "auto").strip().lower()
+    if pos == "auto":
+        pos = preset["default_pos"]
+
+    if pos == "top":
+        alignment = 8
+        margin_v = int(play_res_y * 0.11)
+    elif pos == "center":
+        alignment = 5
+        margin_v = 0
+    else:
+        alignment = 2
+        # Keep above YouTube Shorts bottom title/CTA safe zone (~16% from bottom)
+        margin_v = int(play_res_y * (0.16 if not is_landscape else 0.08))
+
+    return (
+        "[Script Info]\n"
+        "ScriptType: v4.00+\n"
+        f"PlayResX: {play_res_x}\n"
+        f"PlayResY: {play_res_y}\n"
+        "WrapStyle: 2\n"
+        "ScaledBorderAndShadow: yes\n\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
+        "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
+        "Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        f"Style: {style_name},{preset['font']},{font_size},{preset['primary']},&H000000FF,"
+        f"{preset['outline']},{preset['back']},-1,0,0,0,100,100,1,0,{preset['border_style']},"
+        f"{preset['outline_w']},{preset['shadow']},{alignment},56,56,{margin_v},1\n\n"
+        "[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    )
+
+
+def write_styled_ass(
+    cues: list[dict[str, Any]],
+    ass_path: Path,
+    caption_style: str = "crimson-impact",
+    caption_position: str = "auto",
+    play_res_x: int = 1080,
+    play_res_y: int = 1920,
+    font_scale: float = 1.0,
+    fade_ms: int = 0,
+    style_name: str = "ZeroManaImpact",
+) -> None:
+    """Write an .ass subtitle file using any YouTube Create caption preset."""
+    header = build_ass_header(
+        caption_style=caption_style,
+        caption_position=caption_position,
+        play_res_x=play_res_x,
+        play_res_y=play_res_y,
+        font_scale=font_scale,
+        style_name=style_name,
+    )
+    lines = [header]
+    fad_tag = f"{{\\fad({fade_ms},{fade_ms})}}" if fade_ms > 0 else ""
+    for cue in cues:
+        start_ts = format_ass_timestamp(float(cue["start"]))
+        end_ts = format_ass_timestamp(float(cue["end"]))
+        text = escape_ass_text(str(cue.get("text", "")))
+        if text:
+            lines.append(f"Dialogue: 0,{start_ts},{end_ts},{style_name},,0,0,0,,{fad_tag}{text}\n")
+    ass_path.write_text("".join(lines), encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Aspect Ratio, Visual Filter, Effect, Transition & Sticker Presets
+# ---------------------------------------------------------------------------
+
+ASPECT_PRESETS: dict[str, dict[str, Any]] = {
+    "9:16": {"width": 1080, "height": 1920, "label": "9:16 Shorts"},
+    "16:9": {"width": 1920, "height": 1080, "label": "16:9 Long-Form"},
+    "1:1": {"width": 1080, "height": 1080, "label": "1:1 Square"},
+}
+
+
+def resolve_canvas_dimensions(aspect_ratio: str = "9:16", quality: str = "1080p") -> tuple[int, int]:
+    """Return even (width, height) pixels for requested aspect ratio and export quality."""
+    preset = ASPECT_PRESETS.get(aspect_ratio, ASPECT_PRESETS["9:16"])
+    w, h = int(preset["width"]), int(preset["height"])
+    if (quality or "1080p").strip().lower() == "720p":
+        scale = 720.0 / min(w, h) if w != h else 720.0 / 1080.0
+        w = max(2, int(round(w * scale / 2.0)) * 2)
+        h = max(2, int(round(h * scale / 2.0)) * 2)
+    return w, h
+
+
+FILTER_PRESETS: dict[str, dict[str, Any]] = {
+    "studio": {
+        "label": "Studio Punch",
+        "contrast": 1.08,
+        "saturation": 1.14,
+        "brightness": 0.015,
+        "vignette": True,
+        "mixer": "",
+    },
+    "crimson": {
+        "label": "Crimson Dark",
+        "contrast": 1.18,
+        "saturation": 1.22,
+        "brightness": -0.02,
+        "vignette": True,
+        "mixer": "colorchannelmixer=rr=1.08:gg=0.93:bb=0.93",
+    },
+    "noir": {
+        "label": "Manga Noir",
+        "contrast": 1.26,
+        "saturation": 0.0,
+        "brightness": 0.0,
+        "vignette": True,
+        "mixer": "",
+    },
+    "cyber": {
+        "label": "Neon Cyber",
+        "contrast": 1.14,
+        "saturation": 1.32,
+        "brightness": 0.01,
+        "vignette": True,
+        "mixer": "colorchannelmixer=rr=0.94:gg=1.00:bb=1.10",
+    },
+    "warm": {
+        "label": "Golden Warm",
+        "contrast": 1.06,
+        "saturation": 1.18,
+        "brightness": 0.02,
+        "vignette": False,
+        "mixer": "colorchannelmixer=rr=1.08:gg=1.02:bb=0.88",
+    },
+    "raw": {
+        "label": "Natural",
+        "contrast": 1.0,
+        "saturation": 1.0,
+        "brightness": 0.0,
+        "vignette": False,
+        "mixer": "",
+    },
+}
+
+EFFECT_PRESETS: list[dict[str, str]] = [
+    {"id": "none", "label": "None"},
+    {"id": "cinema-slit", "label": "Cinema Slit"},
+    {"id": "pulse-zoom", "label": "Beat Zoom Punch"},
+    {"id": "glitch", "label": "RGB Glitch"},
+    {"id": "film-grain", "label": "Anime Grain"},
+    {"id": "dream-glow", "label": "Crisp Glow"},
+]
+
+TRANSITION_PRESETS: list[dict[str, str]] = [
+    {"id": "none", "label": "Hard Cut"},
+    {"id": "fade", "label": "Fade"},
+    {"id": "fadeblack", "label": "Dip Black"},
+    {"id": "wipeleft", "label": "Wipe Left"},
+    {"id": "wiperight", "label": "Wipe Right"},
+    {"id": "slideleft", "label": "Slide Left"},
+    {"id": "slideright", "label": "Slide Right"},
+    {"id": "zoomin", "label": "Zoom In"},
+    {"id": "dissolve", "label": "Dissolve"},
+    {"id": "pixelize", "label": "Pixelize"},
+    {"id": "radial", "label": "Radial"},
+    {"id": "circleopen", "label": "Circle Open"},
+    {"id": "smoothleft", "label": "Smooth Wipe"},
+    {"id": "diagtl", "label": "Diagonal"},
+]
+
+VALID_XFADE_NAMES = {t["id"] for t in TRANSITION_PRESETS if t["id"] != "none"}
+
+STICKER_PRESETS: dict[str, dict[str, str]] = {
+    "none": {"label": "None", "text": "", "bg": ""},
+    "subscribe": {"label": "Subscribe CTA", "text": "SUBSCRIBE + BELL", "bg": "#ff2d38@0.90"},
+    "part-1": {"label": "Part 1 Tag", "text": "PART 1", "bg": "#111118@0.85"},
+    "new-drop": {"label": "New Episode", "text": "NEW BREAKDOWN", "bg": "#3ea6ff@0.88"},
+    "100-original": {"label": "Original Mix", "text": "HINDI EXPLAINED", "bg": "#2ba640@0.88"},
+}
+
+
+def build_clip_visual_filters(
+    filter_preset: str = "studio",
+    adjust: dict[str, Any] | None = None,
+    effect: str = "none",
+    style_profile: dict[str, Any] | None = None,
+) -> str:
+    """Build FFmpeg filter chain fragment for YouTube Create color grading & visual effects."""
+    preset = FILTER_PRESETS.get((filter_preset or "studio").strip().lower(), FILTER_PRESETS["studio"])
+    adj = adjust or {}
+    prof = style_profile or {}
+
+    base_c = float(prof.get("contrast", preset["contrast"])) if filter_preset == "studio" and "contrast" in prof else float(preset["contrast"])
+    base_s = float(prof.get("saturation", preset["saturation"])) if filter_preset == "studio" and "saturation" in prof else float(preset["saturation"])
+    base_b = float(prof.get("brightness", preset["brightness"])) if filter_preset == "studio" and "brightness" in prof else float(preset["brightness"])
+
+    contrast = float(adj.get("contrast", base_c))
+    saturation = float(adj.get("saturation", base_s))
+    brightness = float(adj.get("brightness", base_b))
+    use_vignette = bool(adj.get("vignette", preset["vignette"]))
+
+    contrast = max(0.5, min(2.0, contrast))
+    saturation = max(0.0, min(2.5, saturation))
+    brightness = max(-0.5, min(0.5, brightness))
+
+    parts: list[str] = [f"eq=contrast={contrast:.2f}:saturation={saturation:.2f}:brightness={brightness:.3f}"]
+    if preset.get("mixer"):
+        parts.append(str(preset["mixer"]))
+
+    eff = (effect or "none").strip().lower()
+    if eff == "glitch":
+        parts.append("rgbashift=rh=-5:bv=5:gh=1")
+    elif eff == "film-grain":
+        parts.append("noise=alls=10:allf=t+u")
+    elif eff == "dream-glow":
+        parts.append("unsharp=7:7:1.25:5:5:0.5")
+    else:
+        parts.append("unsharp=5:5:0.75:3:3:0.35")
+
+    if use_vignette:
+        parts.append("vignette=PI/6")
+    return ",".join(parts)
+
+
+def build_xfade_chain(
+    clip_labels: list[str],
+    clip_durs: list[float],
+    default_transition: str = "none",
+    transition_dur: float = 0.25,
+    filter_parts: list[str] | None = None,
+    per_clip_transitions: list[str] | None = None,
+    audio_labels: list[str] | None = None,
+) -> tuple[str, str | None, float]:
+    """Chain clips with FFmpeg xfade (and acrossfade if audio_labels provided), or fast concat."""
+    assert filter_parts is not None
+    if len(clip_labels) == 1:
+        a_out = audio_labels[0] if audio_labels else None
+        return clip_labels[0], a_out, float(clip_durs[0])
+
+    eff_default = (default_transition or "none").strip().lower()
+    has_per_clip = any(
+        (t or "none").strip().lower() in VALID_XFADE_NAMES
+        for t in (per_clip_transitions or [])
+    )
+    td_base = max(0.0, min(1.0, float(transition_dur or 0.0)))
+
+    if (eff_default == "none" and not has_per_clip) or td_base <= 0.02:
+        filter_parts.append(f"{''.join(clip_labels)}concat=n={len(clip_labels)}:v=1:a=0[canvas]")
+        a_out = None
+        if audio_labels:
+            filter_parts.append(f"{''.join(audio_labels)}concat=n={len(audio_labels)}:v=0:a=1[dub_raw]")
+            a_out = "[dub_raw]"
+        return "[canvas]", a_out, sum(clip_durs)
+
+    cur_v = clip_labels[0]
+    cur_a = audio_labels[0] if audio_labels else None
+    cur_dur = float(clip_durs[0])
+
+    for i in range(1, len(clip_labels)):
+        raw_t = (
+            per_clip_transitions[i - 1]
+            if per_clip_transitions and (i - 1) < len(per_clip_transitions) and per_clip_transitions[i - 1]
+            else eff_default
+        )
+        t_name = raw_t.strip().lower()
+        if t_name not in VALID_XFADE_NAMES:
+            t_name = "fade"
+            seg_td = 0.02
+        else:
+            seg_td = min(td_base, cur_dur * 0.35, float(clip_durs[i]) * 0.35)
+            seg_td = max(0.05, seg_td)
+
+        offset = max(0.05, cur_dur - seg_td)
+        next_v = "[canvas]" if i == len(clip_labels) - 1 else f"[xf{i}]"
+        filter_parts.append(
+            f"{cur_v}{clip_labels[i]}xfade=transition={t_name}:duration={seg_td:.3f}:offset={offset:.3f}{next_v}"
+        )
+        cur_v = next_v
+
+        if audio_labels and cur_a is not None:
+            next_a = "[dub_raw]" if i == len(clip_labels) - 1 else f"[axf{i}]"
+            filter_parts.append(f"{cur_a}{audio_labels[i]}acrossfade=d={seg_td:.3f}:c1=tri:c2=tri{next_a}")
+            cur_a = next_a
+
+        cur_dur = offset + float(clip_durs[i])
+
+    return cur_v, cur_a, cur_dur
+
+
+def apply_sticker_badge_filter(
+    cur_v: str,
+    sticker_badge: str,
+    canvas_w: int,
+    canvas_h: int,
+    filter_parts: list[str],
+) -> str:
+    """Burn a crisp YouTube Create-style creator badge overlay if enabled."""
+    preset = STICKER_PRESETS.get((sticker_badge or "none").strip().lower())
+    if not preset or not preset["text"]:
+        return cur_v
+    font_opt = get_ffmpeg_drawtext_font()
+    font_sz = max(20, int(canvas_w * 0.028))
+    x_pos = int(canvas_w * 0.04)
+    y_pos = int(canvas_h * 0.04)
+    box_pad = max(10, int(font_sz * 0.42))
+    safe_txt = preset["text"].replace("'", "\\'").replace(":", "\\:")
+    filter_parts.append(
+        f"{cur_v}drawtext=text='{safe_txt}':{font_opt}:fontsize={font_sz}:"
+        f"fontcolor=white:box=1:boxcolor={preset['bg']}:boxborderw={box_pad}:"
+        f"x={x_pos}:y={y_pos}[with_sticker]"
+    )
+    return "[with_sticker]"
+
+
+def apply_brand_overlay_filters(
+    cur_v: str,
+    wm_idx: int,
+    use_watermark: bool,
+    canvas_w: int,
+    canvas_h: int,
+    aspect_ratio: str,
+    filter_parts: list[str],
+    include_handle: bool = True,
+) -> str:
+    """Apply Clipchamp Brand Kit watermark logo + channel handle consistently across all render modes."""
+    bk = load_brand_kit()
+    wm_alpha = max(0.0, min(1.0, float(bk.get("watermark_opacity", 0.82))))
+    wm_pos = str(bk.get("watermark_position", "top-right"))
+    if use_watermark and wm_idx >= 0 and wm_pos != "none" and wm_alpha > 0.02:
+        wm_w = max(84, int(canvas_w * (0.095 if aspect_ratio == "16:9" else 0.16)))
+        xy_map = {
+            "top-right": "W-w-36:40",
+            "top-left": "36:40",
+            "bottom-right": "W-w-36:H-h-140",
+            "bottom-left": "36:H-h-140",
+        }
+        wm_xy = xy_map.get(wm_pos, "W-w-36:40")
+        filter_parts.append(f"[{wm_idx}:v]scale={wm_w}:-1,format=rgba,colorchannelmixer=aa={wm_alpha:.2f}[wm]")
+        filter_parts.append(f"{cur_v}[wm]overlay={wm_xy}[with_wm]")
+        cur_v = "[with_wm]"
+
+    if include_handle:
+        handle = str(bk.get("handle") or "@ZEROMANAHQ").strip() or "@ZEROMANAHQ"
+        safe_handle = handle.replace("'", "\\'").replace(":", "\\:")
+        font_opt = get_ffmpeg_drawtext_font()
+        handle_sz = max(24, int(canvas_w * (0.018 if aspect_ratio == "16:9" else 0.036)))
+        handle_x = "(w-text_w)/2" if aspect_ratio != "16:9" else "36"
+        handle_y = f"h-{int(canvas_h * 0.09)}" if aspect_ratio != "16:9" else "36"
+        filter_parts.append(
+            f"{cur_v}drawtext=text='{safe_handle}':{font_opt}:"
+            f"fontsize={handle_sz}:fontcolor=white@0.85:borderw=3:bordercolor=black:x={handle_x}:y={handle_y}[with_handle]"
+        )
+        cur_v = "[with_handle]"
+    return cur_v
+
+
+def build_audio_mix_graph(
+    speech_input_filter: str,
+    bgm_idx: int,
+    filter_parts: list[str],
+    total_duration: float,
+    audio_cleanup: bool = False,
+    voice_volume: float = 1.0,
+    bgm_volume: float = 0.22,
+    bgm_ducking: bool = True,
+    bgm_fade_out: float = 1.2,
+    bgm_fade_in: float = 0.0,
+) -> str:
+    """Append clean speech preprocessing, optional Audio Cleanup, BGM ducking, and fade-in/fade-out."""
+    v_vol = max(0.0, min(2.0, float(voice_volume if voice_volume is not None else 1.0)))
+    b_vol = max(0.0, min(1.0, float(bgm_volume if bgm_volume is not None else 0.22)))
+    cleanup_chain = (
+        "highpass=f=85,lowpass=f=12000,afftdn=nf=-24:tn=1,"
+        "acompressor=threshold=-20dB:ratio=3:attack=10:release=120,"
+        if audio_cleanup
+        else ""
+    )
+    filter_parts.append(
+        f"{speech_input_filter}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+        f"{cleanup_chain}volume={v_vol:.2f}[speech]"
+    )
+
+    fade_in_d = max(0.0, min(4.0, float(bgm_fade_in or 0.0)))
+    fade_out_d = max(0.0, min(5.0, float(bgm_fade_out or 0.0)))
+    fade_filter = ""
+    if fade_in_d > 0.05 and total_duration > fade_in_d + 0.3:
+        fade_filter += f",afade=t=in:st=0:d={fade_in_d:.2f}"
+    if fade_out_d > 0.1 and total_duration > fade_out_d + 0.5:
+        fade_st = max(0.1, total_duration - fade_out_d)
+        fade_filter += f",afade=t=out:st={fade_st:.2f}:d={fade_out_d:.2f}"
+
+    if bgm_idx >= 0 and b_vol > 0.005:
+        if bgm_ducking:
+            filter_parts.append("[speech]asplit=2[sp_sc][sp_mix]")
+            filter_parts.append(
+                f"[{bgm_idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+                f"volume={b_vol:.2f}{fade_filter}[bgm_pre]"
+            )
+            filter_parts.append("[bgm_pre][sp_sc]sidechaincompress=threshold=0.025:ratio=6:attack=25:release=280[bgm_ducked]")
+            filter_parts.append("[sp_mix][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2[amixed]")
+        else:
+            filter_parts.append(
+                f"[{bgm_idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+                f"volume={b_vol:.2f}{fade_filter}[bgm_plain]"
+            )
+            filter_parts.append("[speech][bgm_plain]amix=inputs=2:duration=first:dropout_transition=2[amixed]")
+        filter_parts.append("[amixed]loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
+    else:
+        filter_parts.append("[speech]loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
+    return "[aout]"
+
+
+def detect_audio_silences(
+    media_path: Path,
+    ffmpeg_exe: str,
+    noise_db: float = -34.0,
+    min_silence_sec: float = 0.45,
+) -> dict[str, Any]:
+    """Clipchamp-style silence scanner via FFmpeg silencedetect."""
+    with av.open(str(media_path)) as container:
+        dur = float(container.duration) / av.time_base if container.duration else 0.0
+        has_audio = len(container.streams.audio) > 0
+    if not has_audio:
+        return {"duration": round(dur, 2), "silences": [], "total_silence_sec": 0.0}
+
+    res = subprocess.run(
+        [
+            ffmpeg_exe,
+            "-i",
+            str(media_path),
+            "-af",
+            f"silencedetect=noise={noise_db:.1f}dB:d={min_silence_sec:.2f}",
+            "-f",
+            "null",
+            "-",
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=45,
+    )
+    silences: list[dict[str, float]] = []
+    cur_start: float | None = None
+    for line in (res.stderr or "").splitlines():
+        m_st = re.search(r"silence_start:\s*([0-9.]+)", line)
+        if m_st:
+            cur_start = float(m_st.group(1))
+            continue
+        m_end = re.search(r"silence_end:\s*([0-9.]+)\s*\|\s*silence_duration:\s*([0-9.]+)", line)
+        if m_end:
+            end_t = float(m_end.group(1))
+            s_dur = float(m_end.group(2))
+            st_t = cur_start if cur_start is not None else max(0.0, end_t - s_dur)
+            silences.append({"start": round(st_t, 2), "end": round(end_t, 2), "duration": round(s_dur, 2)})
+            cur_start = None
+    total_sil = round(sum(s["duration"] for s in silences), 2)
+    return {"duration": round(dur, 2), "silences": silences, "total_silence_sec": total_sil}
+
+
+def remove_silences_from_audio(
+    raw_audio: Path,
+    out_mp3: Path,
+    ffmpeg_exe: str,
+    noise_db: float = -34.0,
+    min_silence_sec: float = 0.45,
+    audio_cleanup: bool = True,
+) -> dict[str, Any]:
+    """Clipchamp Auto-Cut Silence Removal: trim dead air from voiceover/audio via FFmpeg silenceremove."""
+    with av.open(str(raw_audio)) as container:
+        orig_dur = float(container.duration) / av.time_base if container.duration else 4.0
+
+    cleanup = (
+        "highpass=f=85,lowpass=f=12000,afftdn=nf=-24:tn=1,"
+        "acompressor=threshold=-20dB:ratio=3:attack=10:release=120,"
+        if audio_cleanup
+        else ""
+    )
+    af = (
+        f"aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,{cleanup}"
+        f"silenceremove=start_periods=1:start_duration=0.05:start_threshold={noise_db:.1f}dB:"
+        f"stop_periods=-1:stop_duration={min_silence_sec:.2f}:stop_threshold={noise_db:.1f}dB,"
+        f"loudnorm=I=-16:TP=-1.5:LRA=11"
+    )
+    tmp_out = out_mp3.with_name(f"{out_mp3.stem}_nosil.mp3")
+    subprocess.run(
+        [ffmpeg_exe, "-y", "-i", str(raw_audio), "-af", af, "-c:a", "libmp3lame", "-b:a", "192k", str(tmp_out)],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    with av.open(str(tmp_out)) as container:
+        new_dur = float(container.duration) / av.time_base if container.duration else orig_dur
+    if new_dur >= 0.8:
+        shutil.move(str(tmp_out), str(out_mp3))
+    else:
+        tmp_out.unlink(missing_ok=True)
+        new_dur = orig_dur
+    removed = max(0.0, round(orig_dur - new_dur, 2))
+    return {"original_duration": round(orig_dur, 2), "duration": round(new_dur, 2), "removed_sec": removed}
+
+
+def detach_audio_from_video(
+    video_path: Path,
+    out_mp3: Path,
+    ffmpeg_exe: str,
+    audio_cleanup: bool = True,
+) -> float:
+    """Clipchamp Detach Audio: extract audio track from source video into a clean standalone voiceover MP3."""
+    with av.open(str(video_path)) as container:
+        if not container.streams.audio:
+            raise ValueError(f"Source video {video_path.name} has no audio track to detach.")
+    return clean_and_convert_voiceover(video_path, out_mp3, ffmpeg_exe, audio_cleanup=audio_cleanup)
+
+
+def clean_and_convert_voiceover(
+    raw_audio: Path,
+    out_mp3: Path,
+    ffmpeg_exe: str,
+    audio_cleanup: bool = True,
+) -> float:
+    """Convert recorded/uploaded audio to clean 48kHz stereo MP3 and return duration in seconds."""
+    af = (
+        "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+        "highpass=f=85,lowpass=f=12000,afftdn=nf=-24:tn=1,"
+        "acompressor=threshold=-20dB:ratio=3:attack=10:release=120,"
+        "loudnorm=I=-16:TP=-1.5:LRA=11"
+        if audio_cleanup
+        else "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=11"
+    )
+    subprocess.run(
+        [ffmpeg_exe, "-y", "-i", str(raw_audio), "-af", af, "-c:a", "libmp3lame", "-b:a", "192k", str(out_mp3)],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    with av.open(str(out_mp3)) as container:
+        dur = float(container.duration) / av.time_base if container.duration else 4.0
+    return max(1.0, round(dur, 2))
+
+
+# ---------------------------------------------------------------------------
+# Existing Modular Pipeline Helpers (Enhanced)
+# ---------------------------------------------------------------------------
 
 def get_impact_font_path() -> str | None:
     """Return an existing bold display font path across Windows and Linux."""
@@ -132,6 +814,79 @@ def detect_bgm_beats(bgm_path: Path | None, max_beats: int = 12) -> list[float]:
         return [round(i * 2.4, 2) for i in range(max_beats)]
 
 
+def analyze_bgm_beats_and_waveform(
+    bgm_path: Path | None,
+    max_beats: int = 24,
+    num_bars: int = 48,
+) -> dict[str, Any]:
+    """Extract BPM, beat timestamps, duration, and normalized waveform bars (YouTube Create Find Beats)."""
+    if bgm_path is None or not bgm_path.exists():
+        return {
+            "name": "none",
+            "duration": 30.0,
+            "bpm": 100.0,
+            "beats": [round(i * 2.4, 2) for i in range(max_beats)],
+            "waveform": [0.35 + (i % 4) * 0.14 for i in range(num_bars)],
+        }
+
+    mtime = bgm_path.stat().st_mtime
+    cache_key = f"{bgm_path.name}:{mtime:.2f}:{max_beats}:{num_bars}"
+    cache_data: dict[str, Any] = {}
+    if BGM_CACHE_PATH.exists():
+        try:
+            cache_data = json.loads(BGM_CACHE_PATH.read_text(encoding="utf-8"))
+            if cache_key in cache_data:
+                return cache_data[cache_key]
+        except Exception:
+            cache_data = {}
+
+    try:
+        y, sr = librosa.load(str(bgm_path), sr=22050, duration=30.0)
+        dur = float(len(y)) / float(sr) if len(y) else 30.0
+        tempo, beat_frames = librosa.beat.beat_track(y=y, sr=sr)
+        bpm_val = float(np.atleast_1d(tempo)[0]) if tempo is not None else 120.0
+        times = librosa.frames_to_time(beat_frames, sr=sr)
+        beats: list[float] = []
+        for t in times:
+            ft = round(float(t), 2)
+            if not beats or ft - beats[-1] >= 1.2:
+                beats.append(ft)
+        if not beats:
+            beats = [round(i * 2.4, 2) for i in range(max_beats)]
+
+        # Normalized RMS waveform bars
+        chunk_len = max(1, len(y) // max(1, num_bars))
+        raw_bars = [
+            float(np.sqrt(np.mean(np.square(y[i * chunk_len : (i + 1) * chunk_len]))))
+            for i in range(num_bars)
+            if i * chunk_len < len(y)
+        ]
+        peak = max(raw_bars) if raw_bars else 1.0
+        waveform = [round(max(0.12, min(1.0, val / max(1e-6, peak))), 2) for val in raw_bars]
+        while len(waveform) < num_bars:
+            waveform.append(0.25)
+
+        result = {
+            "name": bgm_path.name,
+            "duration": round(dur, 2),
+            "bpm": round(max(40.0, min(220.0, bpm_val)), 1),
+            "beats": beats[:max_beats],
+            "waveform": waveform[:num_bars],
+        }
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        cache_data[cache_key] = result
+        BGM_CACHE_PATH.write_text(json.dumps(cache_data, indent=2), encoding="utf-8")
+        return result
+    except Exception:
+        return {
+            "name": bgm_path.name,
+            "duration": 30.0,
+            "bpm": 120.0,
+            "beats": [round(i * 2.4, 2) for i in range(max_beats)],
+            "waveform": [0.35 + (i % 4) * 0.14 for i in range(num_bars)],
+        }
+
+
 def detect_face_center_x(video_path: Path, timestamp: float) -> float | None:
     """Return normalized horizontal face center (0.0..1.0) at timestamp, or None."""
     try:
@@ -158,8 +913,13 @@ def transcribe_english_ass(
     source_video: Path,
     out_ass: Path,
     primary_color: str = "&H002828FF",
+    caption_style: str = "minimal-white",
+    caption_position: str = "bottom",
+    play_res_x: int = 1080,
+    play_res_y: int = 1920,
+    font_scale: float = 1.0,
 ) -> tuple[Path, list[dict[str, Any]], float]:
-    """Transcribe source video audio via faster-whisper (base) and write .ass captions."""
+    """Transcribe source video audio via faster-whisper (base) and write styled .ass captions."""
     from faster_whisper import WhisperModel
 
     with av.open(str(source_video)) as container:
@@ -178,24 +938,7 @@ def transcribe_english_ass(
     gc.collect()
 
     timed: list[dict[str, Any]] = []
-    ass_lines = [
-        "[Script Info]",
-        "ScriptType: v4.00+",
-        "PlayResX: 1080",
-        "PlayResY: 1920",
-        "WrapStyle: 1",
-        "",
-        "[V4+ Styles]",
-        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
-        "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
-        "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        f"Style: Default,Impact,72,{primary_color},&H00FFFFFF,&H00000000,&H96000000,"
-        "-1,0,0,0,100,100,1,0,1,6,3,2,64,64,250,1",
-        "",
-        "[Events]",
-        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
-    ]
-
+    cues: list[dict[str, Any]] = []
     for seg in raw_segments:
         text = seg.text.strip()
         if not text:
@@ -209,16 +952,39 @@ def transcribe_english_ass(
         for idx, chunk in enumerate(chunks):
             c_start = start_s + idx * chunk_dur
             c_end = c_start + chunk_dur
-            ass_lines.append(
-                f"Dialogue: 0,{format_ass_timestamp(c_start)},{format_ass_timestamp(c_end)},"
-                f"Default,,0,0,0,,{{\\fad(80,80)}}{escape_ass_text(chunk)}"
-            )
-            timed.append({"start": round(c_start, 2), "end": round(c_end, 2), "duration_sec": round(chunk_dur, 2), "caption_en": chunk})
+            cues.append({"start": c_start, "end": c_end, "text": chunk})
+            timed.append({
+                "start_sec": round(c_start, 2),
+                "start": round(c_start, 2),
+                "end": round(c_end, 2),
+                "duration_sec": round(chunk_dur, 2),
+                "screen_text": chunk.upper(),
+                "caption_en": chunk,
+                "voice_hindi": chunk,
+            })
 
     if not timed:
-        timed = [{"start": 0.0, "end": min(55.0, dur), "duration_sec": min(55.0, dur), "caption_en": ""}]
+        timed = [{
+            "start_sec": 0.0,
+            "start": 0.0,
+            "end": min(55.0, dur),
+            "duration_sec": min(55.0, dur),
+            "screen_text": "",
+            "caption_en": "",
+            "voice_hindi": "",
+        }]
 
-    out_ass.write_text("\n".join(ass_lines) + "\n", encoding="utf-8")
+    write_styled_ass(
+        cues=cues,
+        ass_path=out_ass,
+        caption_style=caption_style,
+        caption_position=caption_position,
+        play_res_x=play_res_x,
+        play_res_y=play_res_y,
+        font_scale=font_scale,
+        fade_ms=80,
+        style_name="Default",
+    )
     return out_ass, timed, min(58.0, max(4.0, dur))
 
 

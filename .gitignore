@@ -24,9 +24,11 @@ STYLE refrence/bgm/*.mp3
 ZeroManaHQ Studio.lnk
 .agents/
 
-# Python virtualenvs & bytecode
+# Python virtualenvs, build artifacts & bytecode
 .venv/
 auto_clipper/.venv/
+build/
+dist/
 __pycache__/
 *.pyc
 .pytest_cache/

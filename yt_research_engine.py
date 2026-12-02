@@ -25,8 +25,10 @@ from typing import Any
 
 import requests
 
+from app_paths import build_worker_cmd
 from google_auth import load_dotenv_file
 from hermes_agent import CACHE_DIR, REPO_ROOT, generate_script, get_ffmpeg_exe
+from media_pipeline import detect_bgm_beats, load_brand_kit, resolve_bgm_path
 from transformer_agent import detect_scene_timestamps, download_source_url, probe_video_info
 
 DEFAULT_CHANNEL_URL = "https://www.youtube.com/channel/UCHZtyjEhdx6MFqo7HDt4Sfw"
@@ -91,14 +93,7 @@ def fetch_channel_analytics(channel_url: str = DEFAULT_CHANNEL_URL, force_refres
     """Fetch and analyze public videos & Shorts from the user's YouTube channel."""
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     if force_refresh or not CHANNEL_CACHE_PATH.exists():
-        cmd = [
-            sys.executable,
-            "-m",
-            "yt_dlp",
-            "--flat-playlist",
-            "--dump-single-json",
-            channel_url,
-        ]
+        cmd = build_worker_cmd("yt_dlp", ["--flat-playlist", "--dump-single-json", channel_url])
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
         if res.returncode == 0 and res.stdout.strip():
             CHANNEL_CACHE_PATH.write_text(res.stdout, encoding="utf-8")
@@ -189,14 +184,10 @@ def fetch_anime_trends(query: str = "jujutsu kaisen shorts hindi", limit: int = 
     if not force_refresh and clean_q in cache_data:
         return cache_data[clean_q]
 
-    cmd = [
-        sys.executable,
-        "-m",
+    cmd = build_worker_cmd(
         "yt_dlp",
-        "--flat-playlist",
-        "--dump-single-json",
-        f"ytsearch{max(3, min(15, limit))}:{clean_q}",
-    ]
+        ["--flat-playlist", "--dump-single-json", f"ytsearch{max(3, min(15, limit))}:{clean_q}"],
+    )
     res = subprocess.run(cmd, capture_output=True, text=True, timeout=40)
     results: list[dict[str, Any]] = []
     if res.returncode == 0 and res.stdout.strip():
@@ -352,4 +343,130 @@ def study_source_video(
         },
         "watermark_mask_zone": watermark_zone,
         "outro_trim_sec": float((vision or {}).get("outro_trim_sec", 1.2 if url.strip() else 0.0)),
+    }
+
+
+AUTO_COMPOSE_VIBES: dict[str, dict[str, Any]] = {
+    "fast-amv": {
+        "label": "Fast AMV Beat-Drop (0-2s Hook)",
+        "mode": "remix-transform",
+        "aspect_ratio": "9:16",
+        "filter_preset": "crimson",
+        "effect": "pulse-zoom",
+        "transition": "wipeleft",
+        "transition_duration": 0.18,
+        "caption_style": "crimson-impact",
+        "clip_dur": 2.0,
+        "sticker_badge": "new-drop",
+    },
+    "dark-motivation": {
+        "label": "Dark Anime Motivation",
+        "mode": "remix-transform",
+        "aspect_ratio": "9:16",
+        "filter_preset": "studio",
+        "effect": "none",
+        "transition": "fade",
+        "transition_duration": 0.22,
+        "caption_style": "crimson-impact",
+        "clip_dur": 2.8,
+        "sticker_badge": "none",
+    },
+    "hidden-lore": {
+        "label": "Hidden Lore Breakdown",
+        "mode": "remix-transform",
+        "aspect_ratio": "9:16",
+        "filter_preset": "cyber",
+        "effect": "none",
+        "transition": "zoomin",
+        "transition_duration": 0.20,
+        "caption_style": "yt-clean",
+        "clip_dur": 2.5,
+        "sticker_badge": "100-original",
+    },
+    "longform-recap": {
+        "label": "16:9 Hindi Story Recap",
+        "mode": "longform-recap",
+        "aspect_ratio": "16:9",
+        "filter_preset": "warm",
+        "effect": "none",
+        "transition": "dissolve",
+        "transition_duration": 0.30,
+        "caption_style": "gold-anime",
+        "clip_dur": 3.2,
+        "sticker_badge": "part-1",
+    },
+}
+
+
+def auto_compose_project(
+    url: str = "",
+    input_path: str = "",
+    vibe: str = "fast-amv",
+    topic_override: str = "",
+    bgm: str = "auto",
+) -> dict[str, Any]:
+    """Clipchamp Auto Compose: build an entire beat-matched multi-track timeline from a source + vibe."""
+    preset = AUTO_COMPOSE_VIBES.get(vibe, AUTO_COMPOSE_VIBES["fast-amv"])
+    brand = load_brand_kit()
+    ffmpeg_exe = get_ffmpeg_exe()
+    bgm_path = resolve_bgm_path(bgm, ffmpeg_exe)
+    beats = detect_bgm_beats(bgm_path, max_beats=12)
+
+    if url.strip() or (input_path.strip() and Path(input_path.strip()).exists()):
+        studied = study_source_video(
+            url=url,
+            input_path=input_path,
+            topic_override=topic_override,
+            style="dark-anime-motivation",
+        )
+        segments = studied.get("segments", [])
+        scene_cuts = studied.get("scene_cuts", [])
+    else:
+        topic = topic_override.strip() or "Asta Never Give Up Beat-Drop Motivation"
+        pkg = generate_script(topic, "dark-anime-motivation")
+        studied = {
+            "topic": topic,
+            "title": pkg["title"],
+            "description": pkg.get("description", ""),
+            "tags": pkg.get("tags", []),
+            "pinned_comment": pkg.get("pinned_comment", ""),
+            "source_video": "",
+            "url": "",
+            "watermark_mask_zone": "none",
+            "outro_trim_sec": 0.0,
+        }
+        segments = pkg["segments"]
+        scene_cuts = [0.0, 2.5, 5.0, 7.5]
+
+    base_dur = float(preset["clip_dur"])
+    for idx, seg in enumerate(segments):
+        if scene_cuts:
+            seg["start_sec"] = scene_cuts[idx % len(scene_cuts)]
+        if len(beats) >= 2:
+            b0 = beats[idx % len(beats)]
+            b1 = beats[(idx + 1) % len(beats)]
+            interval = b1 - b0 if b1 > b0 else base_dur
+            seg["duration_sec"] = round(max(1.5, min(3.4, interval)), 2)
+        else:
+            seg["duration_sec"] = base_dur
+        seg["lock_duration"] = True
+        seg["speed"] = 1.25 if (vibe == "fast-amv" and idx == 0) else 1.0
+        seg["transition"] = preset["transition"]
+
+    return {
+        **studied,
+        "mode": preset["mode"],
+        "aspect_ratio": preset["aspect_ratio"],
+        "filter_preset": preset["filter_preset"] or brand.get("default_filter", "studio"),
+        "effect": preset["effect"],
+        "transition": preset["transition"],
+        "transition_duration": preset["transition_duration"],
+        "caption_style": preset["caption_style"] or brand.get("default_caption_style", "crimson-impact"),
+        "sticker_badge": preset["sticker_badge"],
+        "audio_cleanup": True,
+        "bgm_ducking": True,
+        "bgm_fade_in": 0.4,
+        "bgm_fade_out": 1.2,
+        "segments": segments,
+        "auto_compose_vibe": vibe,
     }

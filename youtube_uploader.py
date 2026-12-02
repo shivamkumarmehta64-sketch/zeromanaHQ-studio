@@ -18,9 +18,9 @@ from typing import Any
 from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
 
+from app_paths import REPO_ROOT
 from google_auth import get_youtube_service, load_dotenv_file
 
-REPO_ROOT = Path(__file__).resolve().parent
 DEFAULT_OUTPUT_DIR = REPO_ROOT / "export"
 LATEST_MANIFEST = REPO_ROOT / "cache" / "hermes_latest.json"
 RETRIABLE_STATUS_CODES = {429, 500, 502, 503, 504}
@@ -80,19 +80,49 @@ def resolve_target_videos(
     return pending
 
 
-def resumable_upload(youtube: Any, mp4_path: Path, meta: dict[str, Any], privacy: str) -> str:
+def _normalize_publish_at(raw_ts: str) -> str:
+    """Normalize local/ISO datetime strings into RFC3339 UTC timestamp for YouTube publishAt."""
+    txt = str(raw_ts or "").strip()
+    if not txt:
+        return ""
+    try:
+        dt = datetime.fromisoformat(txt.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.astimezone()
+        return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return txt if txt.endswith("Z") else f"{txt}Z"
+
+
+def resumable_upload(
+    youtube: Any,
+    mp4_path: Path,
+    meta: dict[str, Any],
+    privacy: str,
+    publish_at: str = "",
+) -> str:
     """Upload a single Short via YouTube Data API v3 with chunked resumable upload."""
+    publish_iso = _normalize_publish_at(publish_at or str(meta.get("scheduled_at", "")))
+    desc = str(meta.get("description", "ZeroManaHQ Cloud Studio #shorts")).strip()
+    related = str(meta.get("related_video_url", "")).strip()
+    if related and related not in desc:
+        desc = f"{desc}\n\nWatch Full / Related: {related}"
+
+    status_obj: dict[str, Any] = {
+        "privacyStatus": "private" if publish_iso else privacy,
+        "selfDeclaredMadeForKids": False,
+    }
+    if publish_iso:
+        status_obj["publishAt"] = publish_iso
+
     body = {
         "snippet": {
             "title": str(meta.get("title", mp4_path.stem))[:100],
-            "description": str(meta.get("description", "ZeroManaHQ Cloud Studio #shorts")),
+            "description": desc,
             "tags": list(meta.get("tags", []))[:25],
             "categoryId": "24",  # Entertainment
         },
-        "status": {
-            "privacyStatus": privacy,
-            "selfDeclaredMadeForKids": False,
-        },
+        "status": status_obj,
     }
 
     media = MediaFileUpload(str(mp4_path), chunksize=4 * 1024 * 1024, resumable=True)
@@ -122,6 +152,7 @@ def main() -> None:
     parser.add_argument("--dir", type=Path, default=DEFAULT_OUTPUT_DIR, help="Directory with .mp4 + .json pairs")
     parser.add_argument("--video", type=Path, default=None, help="Specific .mp4 path to upload")
     parser.add_argument("--privacy", choices=["private", "unlisted", "public"], default="private")
+    parser.add_argument("--publish-at", default="", help="ISO-8601 UTC timestamp for scheduled publish (forces private)")
     parser.add_argument("--limit", type=int, default=1)
     parser.add_argument("--dry-run", action="store_true", help="Print upload plan without calling YouTube API")
     parser.add_argument("--execute", action="store_true", help="Explicit upload flag (enabled by default unless --dry-run)")
@@ -153,13 +184,37 @@ def main() -> None:
 
     results: list[dict[str, Any]] = []
     for mp4_path, meta in pending[: args.limit]:
-        video_id = resumable_upload(youtube, mp4_path, meta, args.privacy)
+        publish_iso = _normalize_publish_at(args.publish_at or str(meta.get("scheduled_at", "")))
+        video_id = resumable_upload(youtube, mp4_path, meta, args.privacy, publish_at=publish_iso)
         url = f"https://www.youtube.com/watch?v={video_id}"
-        print(f"[YouTube] Uploaded ({args.privacy}): {url}")
+        eff_privacy = f"scheduled ({publish_iso})" if publish_iso else args.privacy
+        print(f"[YouTube] Uploaded ({eff_privacy}): {url}")
+
+        # Attach custom thumbnail if available (improves Browse/Search CTR)
+        thumb_candidates = [
+            Path(str(meta.get("custom_thumb_path", ""))) if meta.get("custom_thumb_path") else None,
+            Path(str(meta.get("thumbnail_path", ""))) if meta.get("thumbnail_path") else None,
+            mp4_path.parent / f"{mp4_path.stem}_thumb.jpg",
+        ]
+        thumb_file = next((p for p in thumb_candidates if p and p.exists()), None)
+        thumb_uploaded = False
+        if thumb_file is not None:
+            try:
+                youtube.thumbnails().set(
+                    videoId=video_id,
+                    media_body=MediaFileUpload(str(thumb_file), mimetype="image/jpeg"),
+                ).execute()
+                thumb_uploaded = True
+                print(f"[YouTube] Attached custom thumbnail -> {thumb_file.name}")
+            except HttpError as thumb_err:
+                print(f"[YouTube] Thumbnail skipped (verify channel if 403): {thumb_err}")
+
         uploaded_log[mp4_path.name] = {
             "video_id": video_id,
             "url": url,
-            "privacy": args.privacy,
+            "privacy": "private" if publish_iso else args.privacy,
+            "scheduled_at": publish_iso,
+            "thumbnail_uploaded": thumb_uploaded,
             "uploaded_at": datetime.now(timezone.utc).isoformat(),
         }
         save_uploaded_log(log_path, uploaded_log)

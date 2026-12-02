@@ -1,0 +1,9 @@
+{
+  "handle": "@ZEROMANAHQ",
+  "accent_color": "#FF2D38",
+  "watermark_opacity": 0.82,
+  "watermark_position": "top-right",
+  "default_caption_style": "crimson-impact",
+  "default_filter": "studio",
+  "default_font": "Impact"
+}

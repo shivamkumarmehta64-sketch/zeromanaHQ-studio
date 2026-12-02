@@ -19,9 +19,8 @@ from typing import Any
 import av
 import requests
 
+from app_paths import REPO_ROOT
 from google_auth import load_dotenv_file
-
-REPO_ROOT = Path(__file__).resolve().parent
 
 
 def _probe_technical(video_path: Path) -> dict[str, Any]:
@@ -64,14 +63,19 @@ def _extract_stage_frames(ffmpeg_exe: str, video_path: Path, duration: float, tm
 
 def _fallback_technical_score(tech: dict[str, Any], reason: str) -> dict[str, Any]:
     """Deterministic fallback rating when Gemini Vision is rate-limited or unavailable."""
-    is_vertical = tech["width"] == 1080 and tech["height"] == 1920
-    is_shorts_len = 3.0 <= tech["duration"] <= 60.0
-    base = 8.0 if (is_vertical and is_shorts_len and tech["has_audio"]) else 5.5
-    tip = "Technical QC passed (1080x1920 Shorts-compliant)." if base >= 7.0 else "Check 1080x1920 resolution, <=60s duration, and audio."
+    valid_dims = {(1080, 1920), (720, 1280), (1920, 1080), (1280, 720), (1080, 1080), (720, 720)}
+    is_valid_dim = (tech["width"], tech["height"]) in valid_dims
+    is_valid_len = tech["duration"] >= 3.0
+    base = 8.0 if (is_valid_dim and is_valid_len and tech["has_audio"]) else 5.5
+    tip = (
+        f"Technical QC passed ({tech['width']}x{tech['height']} @ {tech['fps']}fps)."
+        if base >= 7.0
+        else "Check export resolution, >=3s duration, and audio stream."
+    )
     return {
         "source": f"technical-fallback ({reason})",
         "beginning": {"score": base, "note": tip},
-        "middle": {"score": base, "note": "Verified stream continuity and 9:16 framing."},
+        "middle": {"score": base, "note": "Verified stream continuity and aspect framing."},
         "output": {"score": base, "note": f"{tech['width']}x{tech['height']} @ {tech['fps']}fps, {tech['duration']}s."},
         "overall_score": base,
         "publish_ready": base >= 7.0,

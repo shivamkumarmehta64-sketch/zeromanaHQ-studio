@@ -23,19 +23,28 @@ def audit_project_safety(
     segments: list[dict[str, Any]] | None = None,
     has_source_url: bool = False,
     qc: dict[str, Any] | None = None,
+    filter_preset: str = "studio",
+    transition: str = "none",
+    aspect_ratio: str = "9:16",
+    title: str = "",
 ) -> dict[str, Any]:
     """Evaluate a project or manifest against Content ID & YPP Reused-Content rules."""
     checks: list[dict[str, Any]] = []
     score = 0
 
     # 1. Audio Originality (35 pts)
-    if mode == "ai-recreate" or audio_mode == "hindi-tts":
+    if mode == "ai-recreate" or audio_mode in {"hindi-tts", "custom-voiceover"}:
         score += 35
+        audio_desc = (
+            "Replaced source audio with your recorded custom voiceover + safe BGM."
+            if audio_mode == "custom-voiceover"
+            else "Replaced source audio with original Edge-TTS narration + safe BGM."
+        )
         checks.append({
             "id": "audio_strip",
             "label": "100% Original Audio (Source Track Stripped)",
             "status": "pass",
-            "detail": "Replaced source audio with original Edge-TTS narration + safe BGM.",
+            "detail": audio_desc,
         })
     else:
         checks.append({
@@ -69,12 +78,19 @@ def audit_project_safety(
             pts += 5
         if watermark_mask_zone not in {"", "none"} or not has_source_url:
             pts += 5
+        if (filter_preset or "studio") != "raw" or (transition or "none") != "none":
+            pts = min(25, pts + 3)
         score += pts
         checks.append({
             "id": "visual_transform",
             "label": "Transformative Cuts, Reframe & Watermark Mask",
             "status": "pass" if pts >= 20 else "warn",
-            "detail": f"Scene cuts + color grade{' + hflip' if mirror else ''}{' + mask(' + watermark_mask_zone + ')' if watermark_mask_zone != 'none' else ''}.",
+            "detail": (
+                f"Scene cuts + {filter_preset} grade"
+                f"{' + ' + transition if transition != 'none' else ''}"
+                f"{' + hflip' if mirror else ''}"
+                f"{' + mask(' + watermark_mask_zone + ')' if watermark_mask_zone != 'none' else ''}."
+            ),
         })
 
     # 3. Narrative Commentary & Hook (20 pts)
@@ -133,11 +149,46 @@ def audit_project_safety(
             "detail": f"QC score {qc_score}/10 (< 7.0). Review before uploading.",
         })
 
+    # 6. Shorts Feed Classification & 0-2s Hook Pace Checks
+    expects_shorts = mode != "longform-recap" or "#short" in (title or "").lower()
+    if expects_shorts:
+        if aspect_ratio not in {"9:16", "1:1"}:
+            score = max(0, score - 25)
+            checks.append({
+                "id": "shorts_feed",
+                "label": "Shorts Feed Aspect Ratio (9:16 or 1:1)",
+                "status": "fail",
+                "detail": f"Aspect is {aspect_ratio}; YouTube classifies 16:9 as a standard video (0 Shorts feed reach). Switch to 9:16 or 1:1.",
+            })
+        else:
+            checks.append({
+                "id": "shorts_feed",
+                "label": "Shorts Feed Aspect Ratio (9:16 or 1:1)",
+                "status": "pass",
+                "detail": f"{aspect_ratio} vertical/square format eligible for YouTube Shorts feed.",
+            })
+
+        first_dur = float(segs[0].get("duration_sec", 2.4)) if segs else 2.4
+        if first_dur <= 2.8:
+            checks.append({
+                "id": "hook_pace",
+                "label": "0-2s Opening Hook Pace",
+                "status": "pass",
+                "detail": f"Beat #1 is {first_dur:.1f}s — hits viewers with fast action/caption hook before 3s.",
+            })
+        else:
+            checks.append({
+                "id": "hook_pace",
+                "label": "0-2s Opening Hook Pace",
+                "status": "warn",
+                "detail": f"Beat #1 is {first_dur:.1f}s (>2.8s). Shorten Beat #1 or Snap Beats to improve 0-2s retention.",
+            })
+
     grade = "SAFE" if score >= 85 else ("REVIEW" if score >= 65 else "HIGH_RISK")
     return {
         "safety_score": min(100, score),
         "grade": grade,
-        "publish_recommended": score >= 75,
+        "publish_recommended": score >= 75 and not any(c["id"] == "shorts_feed" and c["status"] == "fail" for c in checks),
         "checks": checks,
     }
 
@@ -152,6 +203,11 @@ def audit_exported_video(mp4_path: Path) -> dict[str, Any]:
         except Exception:
             meta = {}
     tech = _probe_technical(mp4_path)
+    probed_aspect = (
+        "9:16"
+        if tech["height"] > tech["width"]
+        else ("1:1" if tech["width"] == tech["height"] else "16:9")
+    )
     audit = audit_project_safety(
         mode=str(meta.get("mode", "remix-transform")),
         audio_mode=str(meta.get("audio_mode", "hindi-tts")),
@@ -160,7 +216,19 @@ def audit_exported_video(mp4_path: Path) -> dict[str, Any]:
         watermark_mask_zone=str(meta.get("watermark_mask_zone", "none")),
         segments=meta.get("segments"),
         qc=meta.get("qc"),
+        filter_preset=str(meta.get("filter_preset", "studio")),
+        transition=str(meta.get("transition", "none")),
+        aspect_ratio=probed_aspect,
+        title=str(meta.get("title", mp4_path.stem)),
     )
+    if tech["duration"] > 180.0 and any(c["id"] == "shorts_feed" for c in audit["checks"]):
+        audit["publish_recommended"] = False
+        audit["checks"].append({
+            "id": "shorts_duration",
+            "label": "Shorts Length <= 180s",
+            "status": "fail",
+            "detail": f"Video is {tech['duration']}s (>180s), so YouTube will classify it as a standard video.",
+        })
     audit["technical"] = tech
     audit["file"] = mp4_path.name
     return audit

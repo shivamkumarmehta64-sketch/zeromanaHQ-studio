@@ -19,9 +19,9 @@ from typing import Any
 
 from googleapiclient.http import MediaFileUpload
 
+from app_paths import REPO_ROOT
 from google_auth import get_drive_service, load_dotenv_file
 
-REPO_ROOT = Path(__file__).resolve().parent
 CACHE_DIR = REPO_ROOT / "cache"
 LATEST_MANIFEST = CACHE_DIR / "hermes_latest.json"
 

@@ -31,15 +31,26 @@ import edge_tts
 import imageio_ffmpeg
 import requests
 
+from app_paths import BUNDLE_DIR, REPO_ROOT, resolve_style_asset
 from google_auth import load_dotenv_file
+from media_pipeline import (
+    apply_sticker_badge_filter,
+    build_audio_mix_graph,
+    build_clip_visual_filters,
+    clean_and_convert_voiceover,
+    escape_ass_text,
+    format_ass_timestamp,
+    load_brand_kit,
+    resolve_bgm_path,
+    write_styled_ass,
+)
 
-REPO_ROOT = Path(__file__).resolve().parent
 OUTPUT_DIR = REPO_ROOT / "export"
 CACHE_DIR = REPO_ROOT / "cache"
 WORK_ROOT = CACHE_DIR / "hermes_work"
 LATEST_MANIFEST = CACHE_DIR / "hermes_latest.json"
-WATERMARK_PATH = REPO_ROOT / "STYLE refrence" / "video_watermark.png"
-BGM_PATH = REPO_ROOT / "STYLE refrence" / "bgm.mp3"
+WATERMARK_PATH = resolve_style_asset("video_watermark.png")
+BGM_PATH = resolve_style_asset("bgm.mp3")
 BGM_DIR = REPO_ROOT / "STYLE refrence" / "bgm"
 
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
@@ -57,7 +68,10 @@ def slugify(text: str, max_len: int = 48) -> str:
 
 
 def get_ffmpeg_exe() -> str:
-    """Return FFmpeg executable path from PATH or imageio-ffmpeg."""
+    """Return FFmpeg executable path from bundled binaries, PATH, or imageio-ffmpeg."""
+    for cand in (REPO_ROOT / "ffmpeg.exe", BUNDLE_DIR / "ffmpeg.exe"):
+        if cand.exists():
+            return str(cand)
     system_ffmpeg = shutil.which("ffmpeg")
     if system_ffmpeg:
         return system_ffmpeg
@@ -93,24 +107,6 @@ def escape_ffmpeg_filter_path(path: Path) -> str:
     """Escape a filesystem path for FFmpeg filter arguments on Windows and Linux."""
     raw = str(path.resolve()).replace("\\", "/")
     return raw.replace(":", "\\:").replace("'", "\\'")
-
-
-def format_ass_timestamp(seconds: float) -> str:
-    """Format seconds as ASS timestamp H:MM:SS.cs."""
-    total_cs = max(0, int(round(seconds * 100)))
-    cs = total_cs % 100
-    total_s = total_cs // 100
-    s = total_s % 60
-    total_m = total_s // 60
-    m = total_m % 60
-    h = total_m // 60
-    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
-
-
-def escape_ass_text(text: str) -> str:
-    """Sanitize text for ASS Dialogue lines."""
-    clean = re.sub(r"\s+", " ", text.replace("\n", " ")).strip().upper()
-    return clean.replace("{", "(").replace("}", ")")
 
 
 def call_gemini_script(topic: str, style: str, api_key: str) -> dict[str, Any] | None:
@@ -434,33 +430,26 @@ async def _synthesize_segment_tts(
     ]
 
 
-def write_ass_subtitles(cues: list[dict[str, Any]], ass_path: Path) -> None:
-    """Write dead-center, massive semi-transparent crimson (#CC1E1E) word-by-word .ass subtitles."""
-    # ASS colors use &HAABBGGRR; &H261E1ECC = ~15% transparent deep crimson #CC1E1E
-    header = (
-        "[Script Info]\n"
-        "ScriptType: v4.00+\n"
-        "PlayResX: 1080\n"
-        "PlayResY: 1920\n"
-        "WrapStyle: 2\n"
-        "ScaledBorderAndShadow: yes\n\n"
-        "[V4+ Styles]\n"
-        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
-        "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
-        "Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        "Style: ZeroManaImpact,Impact,180,&H261E1ECC,&H000000FF,&H00000000,&H00000000,"
-        "-1,0,0,0,100,100,2,0,1,0,0,5,40,40,0,1\n\n"
-        "[Events]\n"
-        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+def write_ass_subtitles(
+    cues: list[dict[str, Any]],
+    ass_path: Path,
+    caption_style: str = "crimson-impact",
+    caption_position: str = "auto",
+    play_res_x: int = 1080,
+    play_res_y: int = 1920,
+    font_scale: float = 1.0,
+) -> None:
+    """Write styled .ass subtitles calibrated for aspect ratio and YouTube Create presets."""
+    write_styled_ass(
+        cues=cues,
+        ass_path=ass_path,
+        caption_style=caption_style,
+        caption_position=caption_position,
+        play_res_x=play_res_x,
+        play_res_y=play_res_y,
+        font_scale=font_scale,
+        style_name="ZeroManaImpact",
     )
-    lines = [header]
-    for cue in cues:
-        start_ts = format_ass_timestamp(cue["start"])
-        end_ts = format_ass_timestamp(cue["end"])
-        text = escape_ass_text(cue["text"])
-        if text:
-            lines.append(f"Dialogue: 0,{start_ts},{end_ts},ZeroManaImpact,,0,0,0,,{text}\n")
-    ass_path.write_text("".join(lines), encoding="utf-8")
 
 
 def split_segment_words_to_cues(text: str, seg_start: float, seg_end: float) -> list[dict[str, Any]]:
@@ -481,30 +470,65 @@ def split_segment_words_to_cues(text: str, seg_start: float, seg_end: float) -> 
     return cues
 
 
+def _write_silence_mp3(out_mp3: Path, duration_sec: float, ffmpeg_exe: str) -> None:
+    """Create a silent stereo MP3 chunk when a split visual beat has no spoken narration."""
+    dur = max(0.5, float(duration_sec or 2.0))
+    subprocess.run(
+        [
+            ffmpeg_exe,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"anullsrc=r=48000:cl=stereo:d={dur:.3f}",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "192k",
+            str(out_mp3),
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
 def generate_hindi_voice_and_ass(
     segments: list[dict[str, Any]],
     voice: str,
     work_dir: Path,
     ffmpeg_exe: str,
+    caption_style: str = "crimson-impact",
+    caption_position: str = "auto",
+    play_res_x: int = 1080,
+    play_res_y: int = 1920,
+    font_scale: float = 1.0,
 ) -> tuple[Path, Path, list[dict[str, Any]], float]:
-    """Step 3: Synthesize per-segment Hindi TTS, concatenate audio, and build .ass subtitles."""
+    """Step 3: Synthesize per-segment Hindi TTS, concatenate audio, and build styled .ass subtitles."""
     seg_mp3s: list[Path] = []
     timed_segments: list[dict[str, Any]] = []
     cues: list[dict[str, Any]] = []
     cursor = 0.0
 
-    for idx, seg in enumerate(segments[:4], start=1):
+    for idx, seg in enumerate(segments[:12], start=1):
         seg_mp3 = work_dir / f"voice_seg_{idx}.mp3"
-        word_events = asyncio.run(
-            _synthesize_segment_tts(
-                text=seg["voice_hindi"],
-                voice=voice,
-                rate=DEFAULT_RATE,
-                pitch=DEFAULT_PITCH,
-                out_mp3=seg_mp3,
+        spoken_text = str(seg.get("voice_hindi") or "").strip()
+        if spoken_text:
+            word_events = asyncio.run(
+                _synthesize_segment_tts(
+                    text=spoken_text,
+                    voice=voice,
+                    rate=DEFAULT_RATE,
+                    pitch=DEFAULT_PITCH,
+                    out_mp3=seg_mp3,
+                )
             )
-        )
-        seg_dur = get_audio_duration(seg_mp3)
+            seg_dur = get_audio_duration(seg_mp3)
+        else:
+            word_events = []
+            seg_dur = max(1.0, float(seg.get("duration_sec") or 2.4))
+            _write_silence_mp3(seg_mp3, seg_dur, ffmpeg_exe)
+
         seg_start = cursor
         seg_end = cursor + seg_dur
         cursor = seg_end
@@ -514,12 +538,13 @@ def generate_hindi_voice_and_ass(
             **seg,
             "actual_start_sec": round(seg_start, 3),
             "actual_end_sec": round(seg_end, 3),
-            "duration_sec": round(seg_dur, 3),
+            "duration_sec": round(float(seg.get("duration_sec") or seg_dur), 3) if seg.get("lock_duration") else round(seg_dur, 3),
             "word_count": len(word_events),
         })
 
-        screen_text = seg.get("screen_text") or seg.get("caption") or "NEVER GIVE UP"
-        cues.extend(split_segment_words_to_cues(screen_text, seg_start, seg_end))
+        screen_text = seg.get("screen_text") or seg.get("caption") or ""
+        if screen_text:
+            cues.extend(split_segment_words_to_cues(screen_text, seg_start, seg_end))
 
     voice_path = work_dir / "voice.mp3"
     concat_list = work_dir / "voice_concat.txt"
@@ -550,8 +575,67 @@ def generate_hindi_voice_and_ass(
 
     total_duration = get_audio_duration(voice_path)
     ass_path = work_dir / "captions.ass"
-    write_ass_subtitles(cues, ass_path)
+    write_ass_subtitles(
+        cues,
+        ass_path,
+        caption_style=caption_style,
+        caption_position=caption_position,
+        play_res_x=play_res_x,
+        play_res_y=play_res_y,
+        font_scale=font_scale,
+    )
     print(f"[Hermes][Step 3] Synthesized Hindi TTS ({voice}, {DEFAULT_RATE}, {DEFAULT_PITCH}) -> {total_duration:.2f}s")
+    return voice_path, ass_path, timed_segments, total_duration
+
+
+def build_custom_voiceover_and_ass(
+    segments: list[dict[str, Any]],
+    custom_audio: Path,
+    work_dir: Path,
+    ffmpeg_exe: str,
+    audio_cleanup: bool = True,
+    caption_style: str = "crimson-impact",
+    caption_position: str = "auto",
+    play_res_x: int = 1080,
+    play_res_y: int = 1920,
+    font_scale: float = 1.0,
+) -> tuple[Path, Path, list[dict[str, Any]], float]:
+    """Prepare user-recorded/uploaded voiceover MP3 and map segment screen_text cues across its duration."""
+    voice_path = work_dir / "custom_voice.mp3"
+    total_duration = clean_and_convert_voiceover(custom_audio, voice_path, ffmpeg_exe, audio_cleanup=audio_cleanup)
+    active = segments[:12] if segments else [{"screen_text": "ZEROMANAHQ", "start_sec": 0}]
+    weights = [max(1.0, float(s.get("duration_sec") or 0.0) or max(1.0, len(str(s.get("voice_hindi") or s.get("screen_text") or "x")))) for s in active]
+    total_w = sum(weights)
+
+    cursor = 0.0
+    timed_segments: list[dict[str, Any]] = []
+    cues: list[dict[str, Any]] = []
+    for seg, wt in zip(active, weights):
+        seg_dur = max(1.0, total_duration * (wt / max(1e-6, total_w)))
+        seg_start = cursor
+        seg_end = min(total_duration, cursor + seg_dur)
+        cursor = seg_end
+        timed_segments.append({
+            **seg,
+            "actual_start_sec": round(seg_start, 3),
+            "actual_end_sec": round(seg_end, 3),
+            "duration_sec": round(seg_end - seg_start, 3),
+        })
+        txt = seg.get("screen_text") or seg.get("caption") or ""
+        if txt:
+            cues.extend(split_segment_words_to_cues(txt, seg_start, seg_end))
+
+    ass_path = work_dir / "captions.ass"
+    write_ass_subtitles(
+        cues,
+        ass_path,
+        caption_style=caption_style,
+        caption_position=caption_position,
+        play_res_x=play_res_x,
+        play_res_y=play_res_y,
+        font_scale=font_scale,
+    )
+    print(f"[Hermes][Step 3] Prepared custom voiceover (cleanup={audio_cleanup}) -> {total_duration:.2f}s")
     return voice_path, ass_path, timed_segments, total_duration
 
 
@@ -563,12 +647,23 @@ def render_short_video(
     ass_path: Path,
     duration: float,
     out_mp4: Path,
+    bgm_choice: str = "auto",
+    filter_preset: str = "studio",
+    adjust: dict[str, Any] | None = None,
+    effect: str = "cinema-slit",
+    sticker_badge: str = "none",
+    audio_cleanup: bool = False,
+    voice_volume: float = 1.0,
+    bgm_volume: float = 0.16,
+    bgm_ducking: bool = True,
+    bgm_fade_out: float = 1.2,
+    bgm_fade_in: float = 0.0,
+    export_fps: int = 30,
 ) -> None:
     """Step 4: Render 1080x1920 MP4 with expanding 3-panel manga triptych slit, Ken Burns, .ass kinetic text, and BGM."""
-    fps = 30
+    fps = 60 if int(export_fps or 30) == 60 else 30
     fade_dur = 0.6
     n_imgs = len(image_paths)
-    total_frames = max(60, int(round(duration * fps)))
 
     # Climax crossfade happens for the final segment when 4 panels are available
     last_seg_dur = float(timed_segments[-1].get("duration_sec", duration * 0.25)) if timed_segments else duration * 0.25
@@ -593,12 +688,8 @@ def render_short_video(
     cmd.extend(["-i", str(voice_path)])
 
     next_idx = voice_idx + 1
-    resolved_bgm: Path | None = BGM_PATH if BGM_PATH.exists() else None
-    if resolved_bgm is None and BGM_DIR.exists():
-        tracks = sorted(p for p in BGM_DIR.iterdir() if p.is_file() and p.suffix.lower() in {".mp3", ".wav", ".m4a"})
-        if tracks:
-            resolved_bgm = tracks[0]
-    use_bgm = resolved_bgm is not None
+    resolved_bgm: Path | None = resolve_bgm_path(bgm_choice, ffmpeg_exe)
+    use_bgm = resolved_bgm is not None and resolved_bgm.exists()
     bgm_idx = -1
     if use_bgm:
         bgm_idx = next_idx
@@ -631,7 +722,7 @@ def render_short_video(
         f"{''.join(triptych_inputs)}hstack=inputs=3,"
         f"scale=1296:1344:force_original_aspect_ratio=increase,crop=1296:1344,"
         f"zoompan=z='min(zoom+0.0005,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-        f"d={trip_frames}:s=1080x1120:fps={fps},format=yuv420p[trip]"
+        f"d={trip_frames}:s=1080x1120:fps={fps},settb=AVTB,format=yuv420p[trip]"
     )
 
     if n_imgs >= 4:
@@ -641,7 +732,7 @@ def render_short_video(
             f"[{climax_idx}:v]scale=1296:1344:force_original_aspect_ratio=increase,"
             f"crop=1296:1344,setsar=1,"
             f"zoompan=z='min(zoom+0.0008,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-            f"d={climax_frames}:s=1080x1120:fps={fps},format=yuv420p[climax]"
+            f"d={climax_frames}:s=1080x1120:fps={fps},settb=AVTB,format=yuv420p[climax]"
         )
         xfade_offset = max(1.0, duration - last_seg_dur)
         filter_parts.append(
@@ -653,32 +744,55 @@ def render_short_video(
     # Place 1080x1120 manga strip at vertical center (y = 400..1520) on pure black 1080x1920
     filter_parts.append("[0:v][strip]overlay=x=0:y=(H-h)/2[with_strip]")
 
-    # Expanding cinema slit: top & bottom black matte bars start with a 28px slit at t=0 and open over duration
-    filter_parts.append("[1:v]split=2[topbar][botbar]")
-    filter_parts.append(
-        f"[with_strip][topbar]overlay=x=0:y='-14-(546*min(t/{duration:.3f},1))':eof_action=pass[masked_top]"
-    )
-    filter_parts.append(
-        f"[masked_top][botbar]overlay=x=0:y='974+(546*min(t/{duration:.3f},1))':eof_action=pass[canvas]"
-    )
+    # Expanding cinema slit: fast 1.2s opening so 0-2s Shorts retention hook hits immediately
+    if (effect or "cinema-slit") == "none":
+        filter_parts.append("[with_strip]null[canvas_raw]")
+    else:
+        reveal_dur = min(1.2, max(0.6, duration * 0.25))
+        filter_parts.append("[1:v]split=2[topbar][botbar]")
+        filter_parts.append(
+            f"[with_strip][topbar]overlay=x=0:y='-14-(546*min(t/{reveal_dur:.3f},1))':eof_action=pass[masked_top]"
+        )
+        filter_parts.append(
+            f"[masked_top][botbar]overlay=x=0:y='974+(546*min(t/{reveal_dur:.3f},1))':eof_action=pass[canvas_raw]"
+        )
+
+    vis_fx = build_clip_visual_filters(filter_preset=filter_preset, adjust=adjust, effect=effect)
+    filter_parts.append(f"[canvas_raw]{vis_fx}[canvas]")
+    cur_v = "[canvas]"
 
     if use_watermark:
-        filter_parts.append(f"[{wm_idx}:v]scale=180:-1,format=rgba,colorchannelmixer=aa=0.55[wm]")
-        filter_parts.append("[canvas][wm]overlay=W-w-36:48[with_wm]")
-        pre_sub_label = "[with_wm]"
-    else:
-        pre_sub_label = "[canvas]"
+        bk = load_brand_kit()
+        wm_alpha = max(0.0, min(1.0, float(bk.get("watermark_opacity", 0.55))))
+        wm_pos = str(bk.get("watermark_position", "top-right"))
+        if wm_pos != "none" and wm_alpha > 0.02:
+            xy_map = {
+                "top-right": "W-w-36:48",
+                "top-left": "36:48",
+                "bottom-right": "W-w-36:H-h-160",
+                "bottom-left": "36:H-h-160",
+            }
+            wm_xy = xy_map.get(wm_pos, "W-w-36:48")
+            filter_parts.append(f"[{wm_idx}:v]scale=180:-1,format=rgba,colorchannelmixer=aa={wm_alpha:.2f}[wm]")
+            filter_parts.append(f"{cur_v}[wm]overlay={wm_xy}[with_wm]")
+            cur_v = "[with_wm]"
 
+    cur_v = apply_sticker_badge_filter(cur_v, sticker_badge, 1080, 1920, filter_parts)
     escaped_ass = escape_ffmpeg_filter_path(ass_path)
-    filter_parts.append(f"{pre_sub_label}ass='{escaped_ass}'[vout]")
+    filter_parts.append(f"{cur_v}ass='{escaped_ass}'[vout]")
 
-    if use_bgm:
-        filter_parts.append(f"[{bgm_idx}:a]volume=0.12[bgm]")
-        filter_parts.append(f"[{voice_idx}:a][bgm]amix=inputs=2:duration=first:dropout_transition=2[amixed]")
-        filter_parts.append("[amixed]loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
-    else:
-        filter_parts.append(f"[{voice_idx}:a]loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
-    audio_map = "[aout]"
+    audio_map = build_audio_mix_graph(
+        speech_input_filter=f"[{voice_idx}:a]",
+        bgm_idx=bgm_idx if use_bgm else -1,
+        filter_parts=filter_parts,
+        total_duration=duration,
+        audio_cleanup=audio_cleanup,
+        voice_volume=voice_volume,
+        bgm_volume=bgm_volume,
+        bgm_ducking=bgm_ducking,
+        bgm_fade_out=bgm_fade_out,
+        bgm_fade_in=bgm_fade_in,
+    )
 
     use_nvenc = supports_nvenc(ffmpeg_exe)
     v_codec_args = (
@@ -719,29 +833,86 @@ def run_hermes(
     style: str = DEFAULT_STYLE,
     voice: str = DEFAULT_VOICE,
     output_dir: Path = OUTPUT_DIR,
+    storyboard: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Execute the full 4-step Hermes Agent Cloud Studio pipeline and return the manifest."""
     load_dotenv_file(REPO_ROOT / ".env")
     output_dir.mkdir(parents=True, exist_ok=True)
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
+    sb = storyboard or {}
     slug = slugify(topic)
     work_dir = WORK_ROOT / slug
     work_dir.mkdir(parents=True, exist_ok=True)
     ffmpeg_exe = get_ffmpeg_exe()
 
     print(f"[Hermes] Starting Cloud Studio pipeline | topic={topic!r} | style={style!r}")
-    package = generate_script(topic, style)
+    if sb.get("segments"):
+        package = {
+            "title": sb.get("title") or f"{topic[:46]} | Never Give Up #Shorts",
+            "description": sb.get("description") or f"{topic} #Shorts",
+            "tags": sb.get("tags", ["shorts", "anime", "motivation"]),
+            "pinned_comment": sb.get("pinned_comment", ""),
+            "source": "storyboard",
+            "segments": sb["segments"],
+        }
+    else:
+        package = generate_script(topic, style)
     print(f"[Hermes][Step 1] Script ready ({package['source']}): {package['title']!r}")
 
     image_paths = generate_manga_images(package["segments"], style, work_dir, ffmpeg_exe)
-    voice_path, ass_path, timed_segments, duration = generate_hindi_voice_and_ass(
-        package["segments"], voice, work_dir, ffmpeg_exe
-    )
+    caption_style = str(sb.get("caption_style", "crimson-impact"))
+    caption_position = str(sb.get("caption_position", "auto"))
+    font_scale = float(sb.get("font_scale", 1.0))
+    audio_mode = str(sb.get("audio_mode", "hindi-tts"))
+    custom_vo = str(sb.get("custom_voiceover_path", "")).strip()
+    audio_cleanup = bool(sb.get("audio_cleanup", False))
+
+    if audio_mode == "custom-voiceover" and custom_vo and Path(custom_vo).exists():
+        voice_path, ass_path, timed_segments, duration = build_custom_voiceover_and_ass(
+            package["segments"],
+            Path(custom_vo),
+            work_dir,
+            ffmpeg_exe,
+            audio_cleanup=audio_cleanup,
+            caption_style=caption_style,
+            caption_position=caption_position,
+            font_scale=font_scale,
+        )
+    else:
+        voice_path, ass_path, timed_segments, duration = generate_hindi_voice_and_ass(
+            package["segments"],
+            voice,
+            work_dir,
+            ffmpeg_exe,
+            caption_style=caption_style,
+            caption_position=caption_position,
+            font_scale=font_scale,
+        )
 
     out_mp4 = output_dir / f"{slug}.mp4"
     out_meta = output_dir / f"{slug}.json"
-    render_short_video(ffmpeg_exe, image_paths, timed_segments, voice_path, ass_path, duration, out_mp4)
+    render_short_video(
+        ffmpeg_exe,
+        image_paths,
+        timed_segments,
+        voice_path,
+        ass_path,
+        duration,
+        out_mp4,
+        bgm_choice=str(sb.get("bgm", "auto")),
+        filter_preset=str(sb.get("filter_preset", "studio")),
+        adjust=sb.get("adjust"),
+        effect=str(sb.get("effect", "cinema-slit")),
+        sticker_badge=str(sb.get("sticker_badge", "none")),
+        audio_cleanup=audio_cleanup,
+        voice_volume=float(sb.get("voice_volume", 1.0)),
+        bgm_volume=float(sb.get("bgm_volume", 0.18)),
+        bgm_ducking=bool(sb.get("bgm_ducking", True)),
+        bgm_fade_out=float(sb.get("bgm_fade_out", 1.2)),
+        bgm_fade_in=float(sb.get("bgm_fade_in", 0.0)),
+        export_fps=int(sb.get("export_fps", 30)),
+    )
 
     script_json_path = work_dir / f"{slug}_script.json"
     script_txt_path = work_dir / f"{slug}_script.txt"

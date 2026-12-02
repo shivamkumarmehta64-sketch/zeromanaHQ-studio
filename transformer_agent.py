@@ -29,6 +29,7 @@ import av
 from PIL import Image, ImageDraw, ImageFont
 from scenedetect import ContentDetector, detect as scenedetect_detect
 
+from app_paths import build_worker_cmd, resolve_style_asset
 from google_auth import load_dotenv_file
 from hermes_agent import (
     CACHE_DIR,
@@ -39,6 +40,7 @@ from hermes_agent import (
     REPO_ROOT,
     WATERMARK_PATH,
     WORK_ROOT,
+    build_custom_voiceover_and_ass,
     escape_ffmpeg_filter_path,
     generate_hindi_voice_and_ass,
     generate_script,
@@ -48,6 +50,11 @@ from hermes_agent import (
     supports_nvenc,
 )
 from media_pipeline import (
+    apply_brand_overlay_filters,
+    apply_sticker_badge_filter,
+    build_audio_mix_graph,
+    build_clip_visual_filters,
+    build_xfade_chain,
     detect_bgm_beats,
     detect_face_center_x,
     get_ffmpeg_drawtext_font,
@@ -55,26 +62,29 @@ from media_pipeline import (
     prune_cache,
     render_hyperframes_hook,
     resolve_bgm_path,
+    resolve_canvas_dimensions,
     transcribe_english_ass,
 )
 from quality_rater import rate_video_three_stages
 from style_analyzer import load_style_profile
 from manga_converter import load_manga_images, render_manga_short
 
-LOGO_PATH = REPO_ROOT / "STYLE refrence" / "zeromanahq_custom_logo.png"
+LOGO_PATH = resolve_style_asset("zeromanahq_custom_logo.png")
 STORYBOARD_PATH = CACHE_DIR / "storyboard_latest.json"
 
 
 def probe_video_info(video_path: Path) -> dict[str, Any]:
-    """Inspect duration, resolution, and fps of source video using PyAV."""
+    """Inspect duration, resolution, fps, and audio presence of source video using PyAV."""
     with av.open(str(video_path)) as container:
         v = container.streams.video[0]
+        has_audio = len(container.streams.audio) > 0
         dur = float(container.duration) / av.time_base if container.duration else 30.0
         return {
             "duration": max(4.0, dur),
             "width": v.width,
             "height": v.height,
             "fps": float(v.average_rate or 30),
+            "has_audio": has_audio,
         }
 
 
@@ -84,20 +94,20 @@ def download_source_url(url: str, ffmpeg_exe: str) -> tuple[Path, str]:
     dl_dir.mkdir(parents=True, exist_ok=True)
     out_tmpl = str(dl_dir / "%(id)s.%(ext)s")
 
-    base_cmd = [
-        sys.executable,
-        "-m",
+    base_cmd = build_worker_cmd(
         "yt_dlp",
-        "--ffmpeg-location",
-        ffmpeg_exe,
-        "--no-playlist",
-        "-f",
-        "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b",
-        "--merge-output-format",
-        "mp4",
-        "-o",
-        out_tmpl,
-    ]
+        [
+            "--ffmpeg-location",
+            ffmpeg_exe,
+            "--no-playlist",
+            "-f",
+            "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b",
+            "--merge-output-format",
+            "mp4",
+            "-o",
+            out_tmpl,
+        ],
+    )
     cookies_file = os.environ.get("YTDLP_COOKIES_FILE", "").strip()
     cookies_browser = os.environ.get("YTDLP_COOKIES_BROWSER", "").strip()
     if cookies_file and Path(cookies_file).exists():
@@ -250,46 +260,63 @@ def render_remix_transform(
     hook_overlay: Path | None = None,
     watermark_mask_zone: str = "none",
     outro_trim_sec: float = 0.0,
+    aspect_ratio: str = "9:16",
+    filter_preset: str = "studio",
+    adjust: dict[str, Any] | None = None,
+    effect: str = "none",
+    transition: str = "none",
+    transition_duration: float = 0.25,
+    sticker_badge: str = "none",
+    audio_cleanup: bool = False,
+    voice_volume: float = 1.0,
+    bgm_volume: float = 0.22,
+    bgm_ducking: bool = True,
+    bgm_fade_out: float = 1.2,
+    bgm_fade_in: float = 0.0,
+    export_fps: int = 30,
+    export_quality: str = "1080p",
 ) -> None:
-    """Transform source clips into 1080x1920 ZeroManaHQ Short with style-matched pacing & BGM ducking."""
-    fps = 30
+    """Transform source clips into a YouTube Create-styled MP4 with xfade, speed, filters, & audio cleanup."""
+    fps = 60 if int(export_fps or 30) == 60 else 30
+    canvas_w, canvas_h = resolve_canvas_dimensions(aspect_ratio, export_quality)
     prof = style_profile or {}
-    contrast = float(prof.get("contrast", 1.08))
-    saturation = float(prof.get("saturation", 1.14))
-    brightness = float(prof.get("brightness", 0.015))
     z_min = float(prof.get("zoom_punch_min", 0.90))
     z_max = float(prof.get("zoom_punch_max", 0.96))
 
     info = probe_video_info(source_video)
     src_dur = max(2.5, info["duration"] - max(0.0, float(outro_trim_sec or 0.0)))
     is_vertical = info["width"] < info["height"]
+    src_has_audio = bool(info.get("has_audio", True))
+    use_cinema_slit = effect == "cinema-slit"
 
-    active_segments = timed_segments[:8] if timed_segments else [{"duration_sec": duration}]
+    active_segments = timed_segments[:12] if timed_segments else [{"duration_sec": duration}]
     num_clips = max(1, len(active_segments))
     scenes_t = detect_scene_timestamps(ffmpeg_exe, source_video, max_clips=num_clips)
     beats = detect_bgm_beats(bgm_path, max_beats=num_clips)
 
-    cmd: list[str] = [ffmpeg_exe, "-y"]
-    if is_vertical:
-        base_inputs = 0
-    else:
-        cmd.extend([
-            "-f", "lavfi", "-i", f"color=c=#000000:s=1080x1920:r={fps}:d={duration:.3f}",
-            "-f", "lavfi", "-i", f"color=c=#000000:s=1080x960:r={fps}:d={duration:.3f}",
-        ])
-        base_inputs = 2
+    seg_durs = [max(1.2, float(s.get("duration_sec", duration / num_clips))) for s in active_segments]
+    per_clip_trans = [str(s.get("transition") or "") for s in active_segments[1:]]
 
-    seg_durs = [max(1.5, float(s.get("duration_sec", duration / num_clips))) for s in active_segments]
+    cmd: list[str] = [ffmpeg_exe, "-y"]
+    if use_cinema_slit:
+        bar_h = max(2, int(round(canvas_h / 2.0 / 2.0)) * 2)
+        cmd.extend(["-f", "lavfi", "-i", f"color=c=#000000:s={canvas_w}x{bar_h}:r={fps}:d={duration:.3f}"])
+        base_inputs = 1
+    else:
+        base_inputs = 0
+
     for idx, seg_dur in enumerate(seg_durs):
+        speed = max(0.5, min(2.0, float(active_segments[idx].get("speed", 1.0) or 1.0)))
+        src_read_dur = min(src_dur, max(0.8, seg_dur * speed))
         raw_t = float(active_segments[idx].get("start_sec", scenes_t[idx % len(scenes_t)]))
-        if idx < len(beats) and audio_mode == "hindi-tts":
-            raw_t = min(max(0.0, raw_t), max(0.0, src_dur - seg_dur))
-        start_t = min(raw_t, max(0.0, src_dur - seg_dur))
-        cmd.extend(["-stream_loop", "-1", "-ss", f"{start_t:.2f}", "-t", f"{seg_dur:.3f}", "-i", str(source_video)])
+        if idx < len(beats) and audio_mode != "english-dub" and "start_sec" not in active_segments[idx]:
+            raw_t = beats[idx] % max(1.0, src_dur - src_read_dur)
+        start_t = min(max(0.0, raw_t), max(0.0, src_dur - src_read_dur))
+        cmd.extend(["-stream_loop", "-1", "-ss", f"{start_t:.2f}", "-t", f"{src_read_dur:.3f}", "-i", str(source_video)])
 
     next_idx = base_inputs + len(seg_durs)
     voice_idx = -1
-    if audio_mode == "hindi-tts" and voice_path is not None:
+    if audio_mode != "english-dub" and voice_path is not None:
         voice_idx = next_idx
         next_idx += 1
         cmd.extend(["-i", str(voice_path)])
@@ -317,84 +344,95 @@ def render_remix_transform(
 
     filter_parts: list[str] = []
     flip_filter = "hflip," if mirror else ""
+    vis_fx = build_clip_visual_filters(filter_preset=filter_preset, adjust=adjust, effect=effect, style_profile=prof)
     concat_labels: list[str] = []
     audio_concat_labels: list[str] = []
+    strip_h = max(2, int(round(canvas_h * 0.583 / 2.0)) * 2)
 
     for i in range(len(seg_durs)):
         in_idx = base_inputs + i
-        crop_factor = f"{z_min:.2f}" if (i % 2 == 1) else f"{z_max:.2f}"
-        if is_vertical:
-            filter_parts.append(
-                f"[{in_idx}:v]{flip_filter}crop=iw*{crop_factor}:ih*{crop_factor},"
-                f"scale=1080:1920:force_original_aspect_ratio=increase,"
-                f"crop=1080:1920,setsar=1,"
-                f"eq=contrast={contrast:.2f}:saturation={saturation:.2f}:brightness={brightness:.3f},"
-                f"unsharp=5:5:0.75:3:3:0.35,vignette=PI/6,fps={fps},format=yuv420p[c{i}]"
-            )
-        else:
-            # Smart face-centered horizontal crop for landscape anime/clips
+        speed = max(0.5, min(2.0, float(active_segments[i].get("speed", 1.0) or 1.0)))
+        pts_filter = f"setpts=PTS/{speed:.3f}," if abs(speed - 1.0) > 0.01 else ""
+        pulse_zoom = effect == "pulse-zoom"
+        crop_factor = f"{(z_min - 0.04 if pulse_zoom else z_min):.2f}" if (i % 2 == 1) else f"{z_max:.2f}"
+
+        if use_cinema_slit and aspect_ratio == "9:16" and not is_vertical:
             start_t = min(float(active_segments[i].get("start_sec", scenes_t[i % len(scenes_t)])), max(0.0, src_dur - 1.0))
             face_cx = detect_face_center_x(source_video, start_t + 0.5)
             x_expr = f"max(0,min(iw-ow,iw*{face_cx:.3f}-ow/2))" if face_cx is not None else "(iw-ow)/2"
             filter_parts.append(
-                f"[{in_idx}:v]{flip_filter}crop=iw*0.92:ih*0.92:{x_expr}:(ih-oh)/2,"
-                f"scale=1080:1120:force_original_aspect_ratio=increase,"
-                f"crop=1080:1120,setsar=1,eq=contrast={contrast:.2f}:saturation={saturation:.2f}:brightness={brightness:.3f},"
-                f"vignette=PI/5,fps={fps},format=yuv420p[c{i}]"
+                f"[{in_idx}:v]{pts_filter}{flip_filter}crop=iw*0.92:ih*0.92:{x_expr}:(ih-oh)/2,"
+                f"scale={canvas_w}:{strip_h}:force_original_aspect_ratio=increase,"
+                f"crop={canvas_w}:{strip_h},pad={canvas_w}:{canvas_h}:(ow-iw)/2:(oh-ih)/2:black,"
+                f"setsar=1,{vis_fx},fps={fps},settb=AVTB,format=yuv420p[c{i}]"
+            )
+        else:
+            start_t = min(float(active_segments[i].get("start_sec", scenes_t[i % len(scenes_t)])), max(0.0, src_dur - 1.0))
+            face_cx = detect_face_center_x(source_video, start_t + 0.5) if (not is_vertical and aspect_ratio == "9:16") else None
+            x_expr = f"max(0,min(iw-ow,iw*{face_cx:.3f}-ow/2))" if face_cx is not None else "(iw-ow)/2"
+            filter_parts.append(
+                f"[{in_idx}:v]{pts_filter}{flip_filter}crop=iw*{crop_factor}:ih*{crop_factor}:{x_expr}:(ih-oh)/2,"
+                f"scale={canvas_w}:{canvas_h}:force_original_aspect_ratio=increase,"
+                f"crop={canvas_w}:{canvas_h},setsar=1,{vis_fx},fps={fps},settb=AVTB,format=yuv420p[c{i}]"
             )
         concat_labels.append(f"[c{i}]")
         if audio_mode == "english-dub":
-            filter_parts.append(f"[{in_idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a{i}]")
+            if src_has_audio:
+                atempo_f = f",atempo={speed:.3f}" if abs(speed - 1.0) > 0.01 else ""
+                filter_parts.append(
+                    f"[{in_idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo{atempo_f}[a{i}]"
+                )
+            else:
+                filter_parts.append(f"anullsrc=r=48000:cl=stereo:d={seg_dur:.3f}[a{i}]")
             audio_concat_labels.append(f"[a{i}]")
 
-    if is_vertical:
-        filter_parts.append(f"{''.join(concat_labels)}concat=n={len(seg_durs)}:v=1:a=0[canvas]")
-    else:
-        filter_parts.append(f"{''.join(concat_labels)}concat=n={len(seg_durs)}:v=1:a=0[strip]")
-        filter_parts.append("[0:v][strip]overlay=x=0:y=(H-h)/2[with_strip]")
-        filter_parts.append("[1:v]split=2[topbar][botbar]")
-        filter_parts.append(
-            f"[with_strip][topbar]overlay=x=0:y='-14-(546*min(t/{duration:.3f},1))':eof_action=pass[masked_top]"
-        )
-        filter_parts.append(
-            f"[masked_top][botbar]overlay=x=0:y='974+(546*min(t/{duration:.3f},1))':eof_action=pass[canvas]"
-        )
+    cur_v, dub_audio_lbl, out_dur = build_xfade_chain(
+        clip_labels=concat_labels,
+        clip_durs=seg_durs,
+        default_transition=transition,
+        transition_dur=transition_duration,
+        filter_parts=filter_parts,
+        per_clip_transitions=per_clip_trans,
+        audio_labels=audio_concat_labels if audio_mode == "english-dub" else None,
+    )
 
-    cur_v = "[canvas]"
-    cur_v = _apply_watermark_mask_filter(cur_v, watermark_mask_zone, 1080, 1920, filter_parts)
-    if use_hook:
+    if use_cinema_slit:
+        half_h = canvas_h // 2
+        slit_offset = int(half_h * 0.56)
+        reveal_dur = min(1.1, max(0.6, out_dur * 0.25))
+        filter_parts.append("[0:v]split=2[topbar][botbar]")
+        filter_parts.append(
+            f"{cur_v}[topbar]overlay=x=0:y='-14-({slit_offset}*min(t/{reveal_dur:.3f},1))':eof_action=pass[masked_top]"
+        )
+        filter_parts.append(
+            f"[masked_top][botbar]overlay=x=0:y='{half_h + 14}+({slit_offset}*min(t/{reveal_dur:.3f},1))':eof_action=pass[canvas_slit]"
+        )
+        cur_v = "[canvas_slit]"
+
+    cur_v = _apply_watermark_mask_filter(cur_v, watermark_mask_zone, canvas_w, canvas_h, filter_parts)
+    if use_hook and aspect_ratio == "9:16" and canvas_w == 1080:
         filter_parts.append(f"{cur_v}[{hook_idx}:v]overlay=0:0:eof_action=pass[with_hook]")
         cur_v = "[with_hook]"
 
-    if use_watermark:
-        filter_parts.append(f"[{wm_idx}:v]scale=175:-1,format=rgba,colorchannelmixer=aa=0.82[wm]")
-        filter_parts.append(f"{cur_v}[wm]overlay=W-w-36:48[with_wm]")
-        cur_v = "[with_wm]"
-
-    font_opt = get_ffmpeg_drawtext_font()
-    filter_parts.append(
-        f"{cur_v}drawtext=text='@ZEROMANAHQ':{font_opt}:"
-        f"fontsize=42:fontcolor=white@0.85:borderw=3:bordercolor=black:x=(w-text_w)/2:y=h-175[with_handle]"
-    )
+    cur_v = apply_brand_overlay_filters(cur_v, wm_idx, use_watermark, canvas_w, canvas_h, aspect_ratio, filter_parts)
+    cur_v = apply_sticker_badge_filter(cur_v, sticker_badge, canvas_w, canvas_h, filter_parts)
 
     escaped_ass = escape_ffmpeg_filter_path(ass_path)
-    filter_parts.append(f"[with_handle]ass='{escaped_ass}'[vout]")
+    filter_parts.append(f"{cur_v}ass='{escaped_ass}'[vout]")
 
-    # Audio graph: either Hindi TTS or Original English Dub, with sidechaincompress BGM ducking
-    if audio_mode == "english-dub":
-        filter_parts.append(f"{''.join(audio_concat_labels)}concat=n={len(seg_durs)}:v=0:a=1[dub_raw]")
-        filter_parts.append("[dub_raw]highpass=f=80,loudnorm=I=-14:TP=-1.5:LRA=11[speech]")
-    else:
-        filter_parts.append(f"[{voice_idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[speech]")
-
-    if use_bgm:
-        filter_parts.append("[speech]asplit=2[sp_sc][sp_mix]")
-        filter_parts.append(f"[{bgm_idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=0.22[bgm_pre]")
-        filter_parts.append("[bgm_pre][sp_sc]sidechaincompress=threshold=0.025:ratio=6:attack=25:release=280[bgm_ducked]")
-        filter_parts.append("[sp_mix][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2[amixed]")
-        filter_parts.append("[amixed]loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
-    else:
-        filter_parts.append("[speech]loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
+    speech_src = dub_audio_lbl if (audio_mode == "english-dub" and dub_audio_lbl) else f"[{voice_idx}:a]"
+    build_audio_mix_graph(
+        speech_input_filter=speech_src,
+        bgm_idx=bgm_idx if use_bgm else -1,
+        filter_parts=filter_parts,
+        total_duration=min(duration, out_dur),
+        audio_cleanup=audio_cleanup,
+        voice_volume=voice_volume,
+        bgm_volume=bgm_volume,
+        bgm_ducking=bgm_ducking,
+        bgm_fade_out=bgm_fade_out,
+        bgm_fade_in=bgm_fade_in,
+    )
 
     use_nvenc = supports_nvenc(ffmpeg_exe)
     v_codec_args = (
@@ -427,7 +465,7 @@ def render_remix_transform(
 
     subprocess.run(cmd, check=True)
     enc = "h264_nvenc (GPU)" if use_nvenc else "libx264 (CPU)"
-    print(f"[Transformer] Rendered [{audio_mode}] [{enc}] -> {out_mp4}")
+    print(f"[Transformer] Rendered [{audio_mode}] ({canvas_w}x{canvas_h}@{fps}) [{enc}] -> {out_mp4}")
 
 
 def render_longform_recap(
@@ -443,13 +481,26 @@ def render_longform_recap(
     style_profile: dict[str, Any] | None = None,
     watermark_mask_zone: str = "none",
     outro_trim_sec: float = 0.0,
+    aspect_ratio: str = "16:9",
+    filter_preset: str = "studio",
+    adjust: dict[str, Any] | None = None,
+    effect: str = "none",
+    transition: str = "none",
+    transition_duration: float = 0.25,
+    sticker_badge: str = "none",
+    audio_cleanup: bool = False,
+    voice_volume: float = 1.0,
+    bgm_volume: float = 0.20,
+    bgm_ducking: bool = True,
+    bgm_fade_out: float = 1.5,
+    bgm_fade_in: float = 0.0,
+    export_fps: int = 30,
+    export_quality: str = "1080p",
 ) -> None:
-    """Render a 16:9 (1920x1080) transformative anime recap/breakdown video with <=3.5s clips."""
-    fps = 30
+    """Render a 16:9 (or chosen aspect) transformative anime recap/breakdown video with <=3.5s clips."""
+    fps = 60 if int(export_fps or 30) == 60 else 30
+    canvas_w, canvas_h = resolve_canvas_dimensions(aspect_ratio, export_quality)
     prof = style_profile or {}
-    contrast = float(prof.get("contrast", 1.08))
-    saturation = float(prof.get("saturation", 1.14))
-    brightness = float(prof.get("brightness", 0.015))
 
     info = probe_video_info(source_video)
     src_dur = max(2.5, info["duration"] - max(0.0, float(outro_trim_sec or 0.0)))
@@ -494,43 +545,44 @@ def render_longform_recap(
 
     filter_parts: list[str] = []
     flip_filter = "hflip," if mirror else ""
+    vis_fx = build_clip_visual_filters(filter_preset=filter_preset, adjust=adjust, effect=effect, style_profile=prof)
     concat_labels: list[str] = []
     for i in range(len(sub_clips)):
         crop_scale = "crop=iw*0.92:ih*0.92:(iw-ow)/2:(ih-oh)/2" if i % 2 == 0 else "crop=iw*0.86:ih*0.86:(iw-ow)/2:(ih-oh)/2"
         filter_parts.append(
             f"[{i}:v]{flip_filter}{crop_scale},"
-            f"scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,setsar=1,"
-            f"eq=contrast={contrast:.2f}:saturation={saturation:.2f}:brightness={brightness:.3f},"
-            f"vignette=PI/6,fps={fps},format=yuv420p[c{i}]"
+            f"scale={canvas_w}:{canvas_h}:force_original_aspect_ratio=increase,crop={canvas_w}:{canvas_h},setsar=1,"
+            f"{vis_fx},fps={fps},settb=AVTB,format=yuv420p[c{i}]"
         )
         concat_labels.append(f"[c{i}]")
 
-    filter_parts.append(f"{''.join(concat_labels)}concat=n={len(sub_clips)}:v=1:a=0[canvas]")
-    cur_v = _apply_watermark_mask_filter("[canvas]", watermark_mask_zone, 1920, 1080, filter_parts)
-
-    if use_watermark:
-        filter_parts.append(f"[{wm_idx}:v]scale=180:-1,format=rgba,colorchannelmixer=aa=0.82[wm]")
-        filter_parts.append(f"{cur_v}[wm]overlay=W-w-36:32[with_wm]")
-        cur_v = "[with_wm]"
-
-    font_opt = get_ffmpeg_drawtext_font()
-    filter_parts.append(
-        f"{cur_v}drawtext=text='@ZEROMANAHQ':{font_opt}:"
-        f"fontsize=32:fontcolor=white@0.82:borderw=2:bordercolor=black:x=36:y=36[with_handle]"
+    cur_v, _, out_dur = build_xfade_chain(
+        clip_labels=concat_labels,
+        clip_durs=[c[1] for c in sub_clips],
+        default_transition=transition,
+        transition_dur=transition_duration,
+        filter_parts=filter_parts,
     )
+    cur_v = _apply_watermark_mask_filter(cur_v, watermark_mask_zone, canvas_w, canvas_h, filter_parts)
+
+    cur_v = apply_brand_overlay_filters(cur_v, wm_idx, use_watermark, canvas_w, canvas_h, aspect_ratio, filter_parts)
+    cur_v = apply_sticker_badge_filter(cur_v, sticker_badge, canvas_w, canvas_h, filter_parts)
 
     escaped_ass = escape_ffmpeg_filter_path(ass_path)
-    filter_parts.append(f"[with_handle]ass='{escaped_ass}'[vout]")
+    filter_parts.append(f"{cur_v}ass='{escaped_ass}'[vout]")
 
-    filter_parts.append(f"[{voice_idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[speech]")
-    if use_bgm:
-        filter_parts.append("[speech]asplit=2[sp_sc][sp_mix]")
-        filter_parts.append(f"[{bgm_idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=0.20[bgm_pre]")
-        filter_parts.append("[bgm_pre][sp_sc]sidechaincompress=threshold=0.025:ratio=6:attack=25:release=280[bgm_ducked]")
-        filter_parts.append("[sp_mix][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2[amixed]")
-        filter_parts.append("[amixed]loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
-    else:
-        filter_parts.append("[speech]loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
+    build_audio_mix_graph(
+        speech_input_filter=f"[{voice_idx}:a]",
+        bgm_idx=bgm_idx if use_bgm else -1,
+        filter_parts=filter_parts,
+        total_duration=min(duration, out_dur),
+        audio_cleanup=audio_cleanup,
+        voice_volume=voice_volume,
+        bgm_volume=bgm_volume,
+        bgm_ducking=bgm_ducking,
+        bgm_fade_out=bgm_fade_out,
+        bgm_fade_in=bgm_fade_in,
+    )
 
     use_nvenc = supports_nvenc(ffmpeg_exe)
     v_codec_args = (
@@ -554,7 +606,94 @@ def render_longform_recap(
     ])
     subprocess.run(cmd, check=True)
     enc = "h264_nvenc (GPU)" if use_nvenc else "libx264 (CPU)"
-    print(f"[Transformer] Rendered 16:9 long-form [{enc}] -> {out_mp4}")
+    print(f"[Transformer] Rendered {aspect_ratio} long-form ({canvas_w}x{canvas_h}@{fps}) [{enc}] -> {out_mp4}")
+
+
+def _extract_creative_options(sb: dict[str, Any] | None, mode: str) -> dict[str, Any]:
+    """Read YouTube Create-inspired editor options from storyboard with safe defaults."""
+    s = sb or {}
+    default_aspect = "16:9" if mode == "longform-recap" else "9:16"
+    aspect = str(s.get("aspect_ratio") or default_aspect)
+    if aspect not in {"9:16", "16:9", "1:1"}:
+        aspect = default_aspect
+    quality = str(s.get("export_quality") or "1080p")
+    canvas_w, canvas_h = resolve_canvas_dimensions(aspect, quality)
+    return {
+        "aspect_ratio": aspect,
+        "export_quality": quality,
+        "export_fps": 60 if int(s.get("export_fps") or 30) == 60 else 30,
+        "canvas_w": canvas_w,
+        "canvas_h": canvas_h,
+        "filter_preset": str(s.get("filter_preset") or "studio"),
+        "adjust": s.get("adjust") if isinstance(s.get("adjust"), dict) else None,
+        "effect": str(s.get("effect") or "none"),
+        "transition": str(s.get("transition") or "none"),
+        "transition_duration": float(s.get("transition_duration") or 0.25),
+        "caption_style": str(s.get("caption_style") or "crimson-impact"),
+        "caption_position": str(s.get("caption_position") or "auto"),
+        "font_scale": float(s.get("font_scale") or 1.0),
+        "sticker_badge": str(s.get("sticker_badge") or "none"),
+        "audio_cleanup": bool(s.get("audio_cleanup", False)),
+        "voice_volume": float(s.get("voice_volume") if s.get("voice_volume") is not None else 1.0),
+        "bgm_volume": float(s.get("bgm_volume") if s.get("bgm_volume") is not None else 0.22),
+        "bgm_ducking": bool(s.get("bgm_ducking", True)),
+        "bgm_fade_out": float(s.get("bgm_fade_out") if s.get("bgm_fade_out") is not None else 1.2),
+        "bgm_fade_in": float(s.get("bgm_fade_in") if s.get("bgm_fade_in") is not None else 0.0),
+        "custom_voiceover_path": str(s.get("custom_voiceover_path") or "").strip(),
+    }
+
+
+def _prepare_narration_and_captions(
+    audio_mode: str,
+    input_video: Path | None,
+    segments: list[dict[str, Any]],
+    voice: str,
+    work_dir: Path,
+    ffmpeg_exe: str,
+    style_profile: dict[str, Any],
+    opts: dict[str, Any],
+) -> tuple[Path | None, Path, list[dict[str, Any]], float]:
+    """Build speech track (custom voiceover, Whisper English dub, or Hindi TTS) + styled .ass captions."""
+    custom_vo = opts["custom_voiceover_path"]
+    if audio_mode == "custom-voiceover" and custom_vo and Path(custom_vo).exists():
+        return build_custom_voiceover_and_ass(
+            segments=segments,
+            custom_audio=Path(custom_vo),
+            work_dir=work_dir,
+            ffmpeg_exe=ffmpeg_exe,
+            audio_cleanup=opts["audio_cleanup"],
+            caption_style=opts["caption_style"],
+            caption_position=opts["caption_position"],
+            play_res_x=opts["canvas_w"],
+            play_res_y=opts["canvas_h"],
+            font_scale=opts["font_scale"],
+        )
+
+    if audio_mode == "english-dub" and input_video is not None and input_video.exists():
+        ass_path = work_dir / "captions.ass"
+        _, timed_segments, duration = transcribe_english_ass(
+            input_video,
+            ass_path,
+            primary_color=str(style_profile.get("caption_primary_color", "&H002828FF")),
+            caption_style=opts["caption_style"] if opts["caption_style"] != "crimson-impact" else "minimal-white",
+            caption_position=opts["caption_position"],
+            play_res_x=opts["canvas_w"],
+            play_res_y=opts["canvas_h"],
+            font_scale=opts["font_scale"],
+        )
+        return None, ass_path, timed_segments, duration
+
+    return generate_hindi_voice_and_ass(
+        segments,
+        voice,
+        work_dir,
+        ffmpeg_exe,
+        caption_style=opts["caption_style"],
+        caption_position=opts["caption_position"],
+        play_res_x=opts["canvas_w"],
+        play_res_y=opts["canvas_h"],
+        font_scale=opts["font_scale"],
+    )
 
 
 def run_transformer(
@@ -595,6 +734,8 @@ def run_transformer(
     else:
         sb = None
 
+    opts = _extract_creative_options(sb, mode)
+
     extracted_title = ""
     if (input_video is None or not input_video.exists()) and url and url.strip():
         input_video, extracted_title = download_source_url(url.strip(), ffmpeg_exe)
@@ -618,13 +759,13 @@ def run_transformer(
             STORYBOARD_PATH.write_text(json.dumps(sb_data, indent=2, ensure_ascii=False), encoding="utf-8")
             return sb_data
 
-        manifest = run_hermes(topic=topic, style=style, voice=voice, output_dir=OUTPUT_DIR)
+        manifest = run_hermes(topic=topic, style=style, voice=voice, output_dir=OUTPUT_DIR, storyboard=sb)
         thumb_path = OUTPUT_DIR / f"{manifest['slug']}_thumb.jpg"
         generate_thumbnail(ffmpeg_exe, Path(manifest["video_path"]), manifest["title"], thumb_path)
         qc = rate_video_three_stages(Path(manifest["video_path"]), ffmpeg_exe, manifest["title"])
         manifest["thumbnail_path"] = str(thumb_path)
         manifest["mode"] = "ai-recreate"
-        manifest["audio_mode"] = "hindi-tts"
+        manifest["audio_mode"] = audio_mode
         manifest["qc"] = qc
         LATEST_MANIFEST.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
         prune_cache()
@@ -652,9 +793,17 @@ def run_transformer(
         package = generate_script(effective_topic, style)
 
     if mode == "longform-recap":
-        voice_path, ass_path, timed_segments, duration = generate_hindi_voice_and_ass(
-            package["segments"], voice, work_dir, ffmpeg_exe
+        voice_path, ass_path, timed_segments, duration = _prepare_narration_and_captions(
+            audio_mode="hindi-tts" if audio_mode == "english-dub" else audio_mode,
+            input_video=input_video,
+            segments=package["segments"],
+            voice=voice,
+            work_dir=work_dir,
+            ffmpeg_exe=ffmpeg_exe,
+            style_profile=style_profile,
+            opts=opts,
         )
+        assert voice_path is not None
         out_mp4 = OUTPUT_DIR / f"{slug}_16x9.mp4"
         out_meta = OUTPUT_DIR / f"{slug}_16x9.json"
         out_thumb = OUTPUT_DIR / f"{slug}_16x9_thumb.jpg"
@@ -671,6 +820,21 @@ def run_transformer(
             style_profile=style_profile,
             watermark_mask_zone=watermark_mask_zone,
             outro_trim_sec=outro_trim_sec,
+            aspect_ratio=opts["aspect_ratio"],
+            filter_preset=opts["filter_preset"],
+            adjust=opts["adjust"],
+            effect=opts["effect"],
+            transition=opts["transition"],
+            transition_duration=opts["transition_duration"],
+            sticker_badge=opts["sticker_badge"],
+            audio_cleanup=opts["audio_cleanup"],
+            voice_volume=opts["voice_volume"],
+            bgm_volume=opts["bgm_volume"],
+            bgm_ducking=opts["bgm_ducking"],
+            bgm_fade_out=opts["bgm_fade_out"],
+            bgm_fade_in=opts["bgm_fade_in"],
+            export_fps=opts["export_fps"],
+            export_quality=opts["export_quality"],
         )
         generate_thumbnail(ffmpeg_exe, out_mp4, package["title"], out_thumb)
         qc = rate_video_three_stages(out_mp4, ffmpeg_exe, package["title"])
@@ -682,7 +846,11 @@ def run_transformer(
             "topic": effective_topic,
             "style": style,
             "mode": "longform-recap",
-            "audio_mode": "hindi-tts",
+            "audio_mode": audio_mode,
+            "aspect_ratio": opts["aspect_ratio"],
+            "filter_preset": opts["filter_preset"],
+            "transition": opts["transition"],
+            "caption_style": opts["caption_style"],
             "bgm": bgm_path.name if bgm_path else "none",
             "watermark_mask_zone": watermark_mask_zone,
             "outro_trim_sec": outro_trim_sec,
@@ -698,7 +866,7 @@ def run_transformer(
             "topic": effective_topic,
             "style": style,
             "mode": "longform-recap",
-            "audio_mode": "hindi-tts",
+            "audio_mode": audio_mode,
             "bgm": bgm_path.name if bgm_path else "none",
             "title": meta_payload["title"],
             "duration_seconds": round(duration, 2),
@@ -719,7 +887,7 @@ def run_transformer(
                 "topic": effective_topic,
                 "mode": "manga-to-short",
                 "style": style,
-                "audio_mode": "hindi-tts",
+                "audio_mode": audio_mode,
                 "bgm": bgm_path.name if bgm_path else "none",
                 "source_video": str(input_video),
                 "title": package["title"],
@@ -729,9 +897,17 @@ def run_transformer(
             STORYBOARD_PATH.write_text(json.dumps(sb_data, indent=2, ensure_ascii=False), encoding="utf-8")
             return sb_data
 
-        voice_path, ass_path, timed_segments, duration = generate_hindi_voice_and_ass(
-            package["segments"], voice, work_dir, ffmpeg_exe
+        voice_path, ass_path, timed_segments, duration = _prepare_narration_and_captions(
+            audio_mode="hindi-tts" if audio_mode == "english-dub" else audio_mode,
+            input_video=None,
+            segments=package["segments"],
+            voice=voice,
+            work_dir=work_dir,
+            ffmpeg_exe=ffmpeg_exe,
+            style_profile=style_profile,
+            opts=opts,
         )
+        assert voice_path is not None
         hook_overlay = render_hyperframes_hook(package["title"], work_dir, duration=2.2)
         out_mp4 = OUTPUT_DIR / f"{slug}.mp4"
         out_meta = OUTPUT_DIR / f"{slug}.json"
@@ -746,6 +922,21 @@ def run_transformer(
             out_mp4=out_mp4,
             bgm_path=bgm_path,
             hook_overlay=hook_overlay,
+            aspect_ratio=opts["aspect_ratio"],
+            filter_preset=opts["filter_preset"],
+            adjust=opts["adjust"],
+            effect=opts["effect"],
+            transition=opts["transition"],
+            transition_duration=opts["transition_duration"],
+            sticker_badge=opts["sticker_badge"],
+            audio_cleanup=opts["audio_cleanup"],
+            voice_volume=opts["voice_volume"],
+            bgm_volume=opts["bgm_volume"],
+            bgm_ducking=opts["bgm_ducking"],
+            bgm_fade_out=opts["bgm_fade_out"],
+            bgm_fade_in=opts["bgm_fade_in"],
+            export_fps=opts["export_fps"],
+            export_quality=opts["export_quality"],
         )
         generate_thumbnail(ffmpeg_exe, out_mp4, package["title"], out_thumb)
         qc = rate_video_three_stages(out_mp4, ffmpeg_exe, package["title"])
@@ -755,10 +946,15 @@ def run_transformer(
             "tags": package.get("tags", []),
             "topic": effective_topic,
             "mode": "manga-to-short",
-            "audio_mode": "hindi-tts",
+            "audio_mode": audio_mode,
+            "aspect_ratio": opts["aspect_ratio"],
+            "filter_preset": opts["filter_preset"],
+            "transition": opts["transition"],
+            "caption_style": opts["caption_style"],
             "bgm": bgm_path.name if bgm_path else "none",
             "panel_count": len(panels),
             "thumbnail_path": str(out_thumb),
+            "segments": timed_segments,
             "qc": qc,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -767,7 +963,7 @@ def run_transformer(
             "slug": slug,
             "topic": effective_topic,
             "mode": "manga-to-short",
-            "audio_mode": "hindi-tts",
+            "audio_mode": audio_mode,
             "bgm": bgm_path.name if bgm_path else "none",
             "title": meta_payload["title"],
             "duration_seconds": round(duration, 2),
@@ -803,18 +999,16 @@ def run_transformer(
         STORYBOARD_PATH.write_text(json.dumps(sb_data, indent=2, ensure_ascii=False), encoding="utf-8")
         return sb_data
 
-    if audio_mode == "english-dub":
-        ass_path = work_dir / "captions.ass"
-        _, timed_segments, duration = transcribe_english_ass(
-            input_video,
-            ass_path,
-            primary_color=str(style_profile.get("caption_primary_color", "&H002828FF")),
-        )
-        voice_path = None
-    else:
-        voice_path, ass_path, timed_segments, duration = generate_hindi_voice_and_ass(
-            package["segments"], voice, work_dir, ffmpeg_exe
-        )
+    voice_path, ass_path, timed_segments, duration = _prepare_narration_and_captions(
+        audio_mode=audio_mode,
+        input_video=input_video,
+        segments=package["segments"],
+        voice=voice,
+        work_dir=work_dir,
+        ffmpeg_exe=ffmpeg_exe,
+        style_profile=style_profile,
+        opts=opts,
+    )
 
     hook_overlay = render_hyperframes_hook(package["title"], work_dir, duration=2.2)
 
@@ -837,6 +1031,21 @@ def run_transformer(
         hook_overlay=hook_overlay,
         watermark_mask_zone=watermark_mask_zone,
         outro_trim_sec=outro_trim_sec,
+        aspect_ratio=opts["aspect_ratio"],
+        filter_preset=opts["filter_preset"],
+        adjust=opts["adjust"],
+        effect=opts["effect"],
+        transition=opts["transition"],
+        transition_duration=opts["transition_duration"],
+        sticker_badge=opts["sticker_badge"],
+        audio_cleanup=opts["audio_cleanup"],
+        voice_volume=opts["voice_volume"],
+        bgm_volume=opts["bgm_volume"],
+        bgm_ducking=opts["bgm_ducking"],
+        bgm_fade_out=opts["bgm_fade_out"],
+        bgm_fade_in=opts["bgm_fade_in"],
+        export_fps=opts["export_fps"],
+        export_quality=opts["export_quality"],
     )
     generate_thumbnail(ffmpeg_exe, out_mp4, package["title"], out_thumb)
     qc = rate_video_three_stages(out_mp4, ffmpeg_exe, package["title"])
@@ -851,7 +1060,13 @@ def run_transformer(
         "style": style,
         "mode": "remix-transform",
         "audio_mode": audio_mode,
+        "aspect_ratio": opts["aspect_ratio"],
+        "filter_preset": opts["filter_preset"],
+        "transition": opts["transition"],
+        "caption_style": opts["caption_style"],
         "bgm": bgm_path.name if bgm_path else "none",
+        "watermark_mask_zone": watermark_mask_zone,
+        "mirror": mirror,
         "hyperframes_hook": bool(hook_overlay),
         "source": package["source"],
         "thumbnail_path": str(out_thumb),
@@ -893,7 +1108,7 @@ def main() -> None:
     parser.add_argument("--mode", choices=["ai-recreate", "remix-transform", "manga-to-short", "longform-recap"], default="ai-recreate")
     parser.add_argument("--input", type=Path, default=None, help="Source video path for remix-transform mode")
     parser.add_argument("--url", default=None, help="Instagram Reel / YouTube / TikTok / X URL to download & remix")
-    parser.add_argument("--audio-mode", choices=["hindi-tts", "english-dub"], default="hindi-tts")
+    parser.add_argument("--audio-mode", choices=["hindi-tts", "english-dub", "custom-voiceover"], default="hindi-tts")
     parser.add_argument("--bgm", default="auto", help="BGM filename in STYLE refrence/bgm/, 'auto', or 'none'")
     parser.add_argument("--mirror", action="store_true", help="Horizontally mirror source clips in remix-transform")
     parser.add_argument("--watermark-mask", default="none", help="Blur zone for source watermarks (none, top-left, top-right, bottom-left, bottom-right, bottom-center)")

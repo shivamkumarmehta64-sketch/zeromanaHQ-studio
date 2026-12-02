@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ZeroManaHQ Studio</title>
   <link rel="icon" type="image/png" href="/assets/logo.png" />
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=6" />
 </head>
 <body>
   <div class="studio-shell">
-    <!-- YT Studio Sidebar -->
+    <!-- Studio Sidebar -->
     <aside class="sidebar">
       <div class="channel-header">
         <img src="/assets/logo.png" alt="ZeroManaHQ" class="avatar" />
@@ -52,8 +52,15 @@
         <div class="top-title">
           <h1 id="page-title">Channel dashboard</h1>
           <div class="env-strip" id="env-pills"></div>
+          <div class="hw-strip" id="hw-pills"></div>
         </div>
         <div class="top-actions">
+          <div class="job-chip" id="top-job-chip" style="display:none">
+            <span id="top-job-text">Working...</span>
+            <div class="job-prog"><div id="top-job-bar" style="width:8%"></div></div>
+            <button class="btn sm danger" onclick="cancelActiveJob()" title="Stop running job">✕</button>
+          </div>
+          <button class="btn sm" id="btn-clean-cache" onclick="cleanDiskCache()" title="Prune temporary downloads/proxies">🧹 Clean Cache</button>
           <button class="btn primary" onclick="switchView('editor')">+ Create</button>
         </div>
       </header>
@@ -62,7 +69,6 @@
         <!-- 1. DASHBOARD -->
         <section class="view active" id="view-dashboard">
           <div class="dash-grid">
-            <!-- Col 1: Latest Export -->
             <div class="card">
               <div class="card-head">
                 <h2>Latest export</h2>
@@ -73,7 +79,6 @@
               </div>
             </div>
 
-            <!-- Col 2: Channel Analytics -->
             <div class="card">
               <div class="card-head">
                 <h2>Channel analytics</h2>
@@ -91,7 +96,6 @@
               <ul id="dash-insights" class="clean-list"></ul>
             </div>
 
-            <!-- Col 3: Quick AI Actions -->
             <div class="card">
               <div class="card-head">
                 <h2>Quick AI workflows</h2>
@@ -111,90 +115,297 @@
                 </button>
                 <button class="action-tile" onclick="quickLaunch('ai-recreate')">
                   <strong>✨ Original AI Manga Short</strong>
-                  <span>Gemini Hindi script + Flux B&amp;W crimson panels + cinema slit.</span>
+                  <span>Gemini Hindi script + Flux B&amp;W crimson panels + fast cinema hook.</span>
                 </button>
+              </div>
+            </div>
+
+            <!-- AI Channel Growth Coach & Everyday Copilot + YPP Tracker -->
+            <div class="card dash-wide-2" id="dash-copilot-card">
+              <div class="card-head">
+                <div class="btn-group">
+                  <h2>☀ Today's AI Daily Brief</h2>
+                  <span class="pill ok" id="copilot-slot">Next Slot —</span>
+                </div>
+                <button class="btn ghost sm" onclick="loadCopilot(true)">↻ Refresh Plan</button>
+              </div>
+              <div id="copilot-list" class="copilot-list">
+                <div class="muted">Loading daily creator checklist...</div>
+              </div>
+            </div>
+
+            <div class="card" id="dash-ypp-card">
+              <div class="card-head">
+                <h2>🎯 YPP &amp; Analytics</h2>
+                <button class="btn ghost sm" onclick="loadStudioAnalytics(true)">↻ Sync 28d</button>
+              </div>
+              <div id="ypp-auth-note" class="notice-banner" style="display:none">
+                <span>Authorize Analytics &amp; Studio scope once for live Watch Hours &amp; AVD.</span>
+                <button class="btn sm blue" onclick="openSettings()">Authorize</button>
+              </div>
+              <div id="ypp-bars" class="bars">
+                <div class="muted">Loading YPP targets...</div>
+              </div>
+              <div class="divider"></div>
+              <div class="stat-row" id="ypp-stats-row">
+                <div><div class="stat-lbl">28d Views</div><div class="stat-val" id="ya-views">—</div></div>
+                <div><div class="stat-lbl">Avg Duration</div><div class="stat-val" id="ya-avd">—</div></div>
+                <div><div class="stat-lbl">Retention %</div><div class="stat-val" id="ya-pct">—</div></div>
+              </div>
+            </div>
+
+            <!-- AI Channel Growth Coach (Span full row) -->
+            <div class="card dash-coach-card">
+              <div class="card-head">
+                <div class="btn-group">
+                  <h2>🧠 AI Channel Growth Coach</h2>
+                  <span class="pill ok" id="coach-score">Health —</span>
+                </div>
+                <button class="btn ghost sm" onclick="loadGrowthCoach(true)">↻ Refresh AI Plan</button>
+              </div>
+              <div class="coach-opp" id="coach-opportunity">Analyzing channel retention, Shorts aspect safety, and franchise velocity...</div>
+              <div class="coach-grid">
+                <div>
+                  <div class="sub-label">Priority Retention Fixes</div>
+                  <ul id="coach-fixes" class="clean-list"></ul>
+                </div>
+                <div class="coach-ideas-wrap">
+                  <div class="sub-label">Next 3 High-Velocity Video Ideas (1-Click Open in Editor)</div>
+                  <div class="coach-ideas" id="coach-ideas"></div>
+                </div>
               </div>
             </div>
           </div>
         </section>
 
-        <!-- 2. CREATE & EDIT -->
+        <!-- 2. CREATE & EDIT (Clipchamp 3-Panel NLE + YouTube Create Tools) -->
         <section class="view" id="view-editor">
+          <!-- Top Project Command Bar -->
           <div class="card command-bar">
             <div class="cmd-row">
+              <div class="field" style="width:175px">
+                <label>Saved Project</label>
+                <div class="btn-group">
+                  <select id="ed-project" onchange="onProjectPick()" style="flex:1">
+                    <option value="">— Current Draft —</option>
+                  </select>
+                  <button class="btn sm" onclick="saveProjectAs()" title="Save as named project">💾</button>
+                  <button class="btn sm danger" onclick="deleteSelectedProject()" title="Delete selected project">🗑</button>
+                </div>
+              </div>
               <div class="field grow">
                 <label>Instagram Reel / YouTube URL</label>
                 <input id="ed-url" type="text" placeholder="Paste Reel or Video URL..." oninput="onConfigChange()" />
               </div>
-              <div class="field" style="width:230px">
-                <label>Or Local File / Manga Folder</label>
+              <div class="field" style="width:195px">
+                <label>Local File / Manga Folder</label>
                 <select id="ed-source" onchange="onSourcePick()">
                   <option value="">— Local RAW / Downloaded —</option>
                 </select>
               </div>
-              <div class="field" style="width:190px">
-                <label>Format</label>
-                <select id="ed-mode" onchange="onConfigChange()">
+              <div class="field" style="width:150px">
+                <label>Workflow Mode</label>
+                <select id="ed-mode" onchange="onModeChange()">
                   <option value="remix-transform">9:16 Safe Short</option>
                   <option value="longform-recap">16:9 Full Recap</option>
                   <option value="manga-to-short">9:16 Manga Short</option>
                   <option value="ai-recreate">9:16 AI Original</option>
                 </select>
               </div>
+              <div class="field" style="width:110px">
+                <label>Aspect Ratio</label>
+                <select id="ed-aspect" onchange="onAspectChange()">
+                  <option value="9:16">9:16 Shorts</option>
+                  <option value="16:9">16:9 Wide</option>
+                  <option value="1:1">1:1 Square</option>
+                </select>
+              </div>
               <div class="cmd-btns">
-                <button class="btn blue" onclick="runStudy()">🔍 AI Study</button>
-                <button class="btn primary" onclick="runRender()">▶ Render</button>
+                <button class="btn blue" onclick="runStudy()" title="AI analyze cuts, hook & watermark">🔍 Study</button>
+                <button class="btn" onclick="runAutoCaptions()" title="1-tap Faster-Whisper Auto-Captions">💬 Captions</button>
+                <button class="btn" onclick="findAndSnapBeats(true)" title="Detect music beats & snap cuts">🎵 Beats</button>
+                <button class="btn primary" onclick="runRender()">▶ Export</button>
               </div>
             </div>
           </div>
 
-          <div class="editor-grid">
-            <div class="editor-left">
-              <div class="card">
-                <div class="card-head">
-                  <h2>Preview</h2>
-                  <div class="btn-group">
-                    <button class="btn ghost sm" onclick="onSourcePick()">Source</button>
-                    <button class="btn ghost sm" onclick="previewLatest()">Rendered</button>
-                  </div>
+          <!-- Clipchamp 3-Panel Workspace: Left Media/Brand Rail | Center Stage | Right Properties -->
+          <div class="editor-stage">
+            <!-- PANEL 1 (LEFT): Clipchamp Asset Rail -->
+            <div class="card rail-card">
+              <div class="rail-tabs">
+                <button class="rail-tab active" data-rail="media" onclick="switchRailTab('media')">📁 Media</button>
+                <button class="rail-tab" data-rail="compose" onclick="switchRailTab('compose')">✨ Compose</button>
+                <button class="rail-tab" data-rail="brand" onclick="switchRailTab('brand')">🎨 Brand</button>
+                <button class="rail-tab" data-rail="templates" onclick="switchRailTab('templates')">📚 Presets</button>
+              </div>
+
+              <!-- Media Library -->
+              <div class="rail-panel active" id="rail-panel-media">
+                <label class="btn blue sm" style="text-align:center;cursor:pointer">
+                  + Import Media / BGM
+                  <input type="file" accept="video/*,audio/*,image/*" style="display:none" onchange="importLocalMedia(this.files[0])" />
+                </label>
+                <div class="sub-label" style="margin:6px 0 2px">Your Media Bin</div>
+                <div class="media-bin" id="media-bin-list"></div>
+              </div>
+
+              <!-- Auto Compose (Clipchamp AI Story Builder) -->
+              <div class="rail-panel" id="rail-panel-compose">
+                <div class="sub-label" style="margin:0">Clipchamp Auto Compose</div>
+                <div class="muted" style="font-size:11px;line-height:1.35">Pick a pacing style to auto-detect cuts, match BGM beats, and fill your timeline.</div>
+                <div class="field">
+                  <label>Vibe / Pacing</label>
+                  <select id="ac-vibe">
+                    <option value="fast-amv">Fast AMV Beat-Drop (0-2s Hook)</option>
+                    <option value="dark-motivation">Dark Anime Motivation</option>
+                    <option value="hidden-lore">Hidden Lore Breakdown</option>
+                    <option value="longform-recap">16:9 Hindi Story Recap</option>
+                  </select>
                 </div>
-                <div class="monitor">
-                  <video id="ed-player" controls playsinline></video>
+                <button class="btn primary sm" onclick="runAutoCompose()">✨ Auto Compose</button>
+              </div>
+
+              <!-- Brand Kit (Clipchamp Brand Manager) -->
+              <div class="rail-panel" id="rail-panel-brand">
+                <div class="sub-label" style="margin:0">Channel Brand Kit</div>
+                <div class="field">
+                  <label>Watermark Handle</label>
+                  <input id="bk-handle" type="text" value="@ZEROMANAHQ" oninput="applyBrandKitPreview()" />
+                </div>
+                <div class="field">
+                  <label>Watermark Corner</label>
+                  <select id="bk-pos" onchange="applyBrandKitPreview()">
+                    <option value="top-right">Top Right</option>
+                    <option value="top-left">Top Left</option>
+                    <option value="bottom-right">Bottom Right</option>
+                    <option value="bottom-left">Bottom Left</option>
+                    <option value="none">Hidden</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Logo Opacity (<span id="lbl-bk-alpha">82%</span>)</label>
+                  <input id="bk-alpha" type="range" min="0" max="1" step="0.05" value="0.82" oninput="document.getElementById('lbl-bk-alpha').textContent=Math.round(this.value*100)+'%'; applyBrandKitPreview()" />
+                </div>
+                <div class="field">
+                  <label>Brand Accent Color</label>
+                  <input id="bk-color" type="color" value="#ff2d38" style="height:30px;padding:2px" />
+                </div>
+                <button class="btn blue sm" onclick="saveBrandKit()">💾 Save Brand Kit</button>
+              </div>
+
+              <!-- Clipchamp Quick Templates -->
+              <div class="rail-panel" id="rail-panel-templates">
+                <div class="sub-label" style="margin:0">High-Retention Presets</div>
+                <button class="action-tile sm-tile" onclick="applyQuickTemplate('amv')">
+                  <strong>⚡ 17s Beat-Drop AMV</strong>
+                  <span>9:16 · 1.8s fast cuts · Wipe + Pulse</span>
+                </button>
+                <button class="action-tile sm-tile" onclick="applyQuickTemplate('motivation')">
+                  <strong>🔥 45s Motivation Loop</strong>
+                  <span>9:16 · Crimson Dark · Impact Subs</span>
+                </button>
+                <button class="action-tile sm-tile" onclick="applyQuickTemplate('recap')">
+                  <strong>🎬 16:9 Hindi Breakdown</strong>
+                  <span>16:9 · Dissolve · Gold Anime Subs</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- PANEL 2 (CENTER): Preview Monitor Stage -->
+            <div class="card monitor-card">
+              <div class="card-head">
+                <div class="btn-group">
+                  <button class="btn ghost sm" onclick="onSourcePick()">Source</button>
+                  <button class="btn ghost sm" onclick="previewLatest()">Rendered</button>
+                  <button class="btn ghost sm" id="btn-safe-zone" onclick="toggleSafeZone()">Safe Zone</button>
+                </div>
+                <span class="guard-pill" id="ed-guard-pill">—</span>
+              </div>
+
+              <div class="monitor-wrap">
+                <div class="monitor ratio-9-16" id="ed-monitor">
+                  <video id="ed-player" playsinline></video>
                   <div class="mask-box" id="mask-box">MASK → @ZEROMANAHQ</div>
-                  <img src="/assets/watermark.png" alt="" class="wm-preview" />
-                </div>
-                <div class="study-note" id="study-note">
-                  Paste a Reel/video URL and click <strong>AI Study</strong> to auto-detect cuts, watermarks, and generate your script.
+                  <div class="sticker-preview" id="sticker-preview" style="display:none"></div>
+                  <img src="/assets/watermark.png" alt="" class="wm-preview" id="wm-preview" />
+                  <div class="live-caption pos-center style-crimson-impact" id="live-caption-preview">WAIT FOR THE TRUTH</div>
+                  <div class="safe-zone-overlay" id="safe-zone-overlay">
+                    <div class="sz-right"><span>♥</span><span>💬</span><span>↗</span></div>
+                    <div class="sz-bottom">SHORTS TITLE &amp; CTA SAFE MARGIN</div>
+                  </div>
                 </div>
               </div>
 
-              <div class="card">
-                <div class="card-head">
-                  <h2>Audio, Brand &amp; Copyright</h2>
-                  <span class="guard-pill" id="ed-guard-pill">—</span>
+              <div class="transport-bar">
+                <div class="btn-group">
+                  <button class="btn sm" onclick="stepClip(-1)" title="Previous clip (←)">⏮</button>
+                  <button class="btn sm primary" id="btn-play" onclick="togglePlay()" title="Play/Pause (Space)">▶ Play</button>
+                  <button class="btn sm" onclick="stepClip(1)" title="Next clip (→)">⏭</button>
                 </div>
+                <span class="timecode" id="transport-time">00:00.0 / 00:00.0</span>
+                <button class="btn sm blue" onclick="usePlayerTimeAsCut()" title="Set active clip's source cut to current video timestamp">📍 Set Cut</button>
+              </div>
+
+              <div class="study-note" id="study-note">
+                Shortcuts: <strong>Space</strong> Play · <strong>S</strong> Split · <strong>Del</strong> Remove · <strong>←/→</strong> Step · <strong>Ctrl+S</strong> Save
+              </div>
+            </div>
+
+            <!-- PANEL 3 (RIGHT): Context Properties Panel -->
+            <div class="card deck-card">
+              <div class="tool-tabs" role="tablist">
+                <button class="tool-tab active" data-tool="clip" onclick="switchToolTab('clip')">✂️ Clip</button>
+                <button class="tool-tab" data-tool="fx" onclick="switchToolTab('fx')">🎨 FX</button>
+                <button class="tool-tab" data-tool="text" onclick="switchToolTab('text')">💬 Text</button>
+                <button class="tool-tab" data-tool="audio" onclick="switchToolTab('audio')">🎵 Audio</button>
+                <button class="tool-tab" data-tool="studio" onclick="switchToolTab('studio')">📈 SEO &amp; Thumb</button>
+                <button class="tool-tab" data-tool="export" onclick="switchToolTab('export')">📤 Export</button>
+              </div>
+
+              <!-- TAB 1: CLIP & TRANSFORM -->
+              <div class="tool-panel active" id="tool-panel-clip">
+                <div class="panel-bar">
+                  <strong id="sel-clip-title">Clip #1 Selected</strong>
+                  <div class="btn-group">
+                    <button class="btn sm" onclick="splitClipAtPlayhead()" title="Split clip at timeline playhead (S)">✂️ Split</button>
+                    <button class="btn sm" onclick="duplicateSelectedClip()">⧉ Duplicate</button>
+                    <button class="btn sm" onclick="moveSelectedClip(-1)">◀</button>
+                    <button class="btn sm" onclick="moveSelectedClip(1)">▶</button>
+                    <button class="btn sm danger" onclick="removeSegment(STATE.selectedClip)">🗑</button>
+                  </div>
+                </div>
+
                 <div class="form-grid">
                   <div class="field full">
-                    <label>Title / Topic</label>
-                    <input id="ed-topic" type="text" value="Why Sukuna Held Back Against Mahoraga (Hindi)" />
+                    <label>Project Title / Topic</label>
+                    <input id="ed-topic" type="text" value="Why Sukuna Held Back Against Mahoraga (Hindi)" oninput="onConfigChange()" />
                   </div>
                   <div class="field">
-                    <label>Audio</label>
-                    <select id="ed-audio" onchange="onConfigChange()">
-                      <option value="hindi-tts">Hindi AI Voice (Safe)</option>
-                      <option value="english-dub">Keep Source Audio</option>
-                    </select>
+                    <label>Source Cut Start (sec)</label>
+                    <input id="clip-start" type="number" min="0" step="0.2" value="0" oninput="updateSelectedClip('start_sec', parseFloat(this.value||0))" />
                   </div>
                   <div class="field">
-                    <label>Voice</label>
-                    <select id="ed-voice">
-                      <option value="hi-IN-MadhurNeural">Madhur (Hindi Male)</option>
-                      <option value="hi-IN-SwaraNeural">Swara (Hindi Female)</option>
-                      <option value="en-US-AndrewNeural">Andrew (English)</option>
-                    </select>
+                    <label>Clip Duration (sec)</label>
+                    <input id="clip-dur" type="number" min="1.2" max="20" step="0.2" value="3.4" oninput="updateSelectedClip('duration_sec', parseFloat(this.value||3.4), true)" />
+                  </div>
+                  <div class="field full">
+                    <label>Clip Speed Multiplier</label>
+                    <div class="chip-row" id="speed-chips">
+                      <button class="chip" data-speed="0.5" onclick="setClipSpeed(0.5)">0.5x</button>
+                      <button class="chip" data-speed="0.75" onclick="setClipSpeed(0.75)">0.75x</button>
+                      <button class="chip active" data-speed="1" onclick="setClipSpeed(1)">1.0x</button>
+                      <button class="chip" data-speed="1.25" onclick="setClipSpeed(1.25)">1.25x</button>
+                      <button class="chip" data-speed="1.5" onclick="setClipSpeed(1.5)">1.5x</button>
+                      <button class="chip" data-speed="2" onclick="setClipSpeed(2)">2.0x</button>
+                    </div>
                   </div>
                   <div class="field">
-                    <label>Mask Watermark</label>
+                    <label>Transition After This Clip</label>
+                    <select id="clip-transition" onchange="updateSelectedClip('transition', this.value)"></select>
+                  </div>
+                  <div class="field">
+                    <label>Mask Third-Party Watermark</label>
                     <select id="ed-mask" onchange="onConfigChange()">
                       <option value="none">None</option>
                       <option value="bottom-center">Bottom-Center</option>
@@ -205,52 +416,327 @@
                     </select>
                   </div>
                   <div class="field">
-                    <label>BGM Ducking</label>
-                    <select id="ed-bgm" onchange="onConfigChange()">
-                      <option value="auto">Auto Ducking</option>
-                      <option value="none">None</option>
-                    </select>
-                  </div>
-                  <div class="field">
-                    <label>Trim Outro (sec)</label>
+                    <label>Trim Source Outro (sec)</label>
                     <input id="ed-trim" type="number" min="0" max="10" step="0.5" value="0" />
                   </div>
                   <div class="field check-wrap">
-                    <label><input id="ed-mirror" type="checkbox" onchange="onConfigChange()" /> Mirror Flip</label>
+                    <label><input id="ed-mirror" type="checkbox" onchange="onConfigChange(); applyLivePreviewStyles();" /> Mirror Flip (Transformative)</label>
                   </div>
                 </div>
               </div>
-            </div>
 
-            <div class="editor-right">
-              <div class="card timeline-card">
-                <div class="card-head">
-                  <h2>Timeline &amp; Script (4-Beat Retention Arc)</h2>
-                  <div class="btn-group">
-                    <button class="btn ghost sm" onclick="addSegment()">+ Beat</button>
-                    <button class="btn sm" onclick="saveTimeline()">Save</button>
+              <!-- TAB 2: FILTERS, ADJUST & TRANSITIONS -->
+              <div class="tool-panel" id="tool-panel-fx">
+                <div class="sub-label">Color Filter Presets (Live Preview)</div>
+                <div class="chip-row" id="filter-chips"></div>
+
+                <div class="form-grid" style="margin-top:8px">
+                  <div class="field">
+                    <label>Brightness (<span id="lbl-bright">0.02</span>)</label>
+                    <input id="adj-bright" type="range" min="-0.25" max="0.25" step="0.01" value="0.015" oninput="onAdjustSlide()" />
                   </div>
+                  <div class="field">
+                    <label>Contrast (<span id="lbl-contrast">1.08</span>)</label>
+                    <input id="adj-contrast" type="range" min="0.7" max="1.6" step="0.02" value="1.08" oninput="onAdjustSlide()" />
+                  </div>
+                  <div class="field">
+                    <label>Saturation (<span id="lbl-sat">1.14</span>)</label>
+                    <input id="adj-sat" type="range" min="0" max="2.0" step="0.02" value="1.14" oninput="onAdjustSlide()" />
+                  </div>
+                  <div class="field check-wrap">
+                    <label><input id="adj-vignette" type="checkbox" checked onchange="onAdjustSlide()" /> Edge Vignette</label>
+                  </div>
+                  <div class="field">
+                    <label>Visual Effect</label>
+                    <select id="ed-effect" onchange="onConfigChange(); applyLivePreviewStyles();"></select>
+                  </div>
+                  <div class="field">
+                    <label>Default Clip Transition (xfade)</label>
+                    <select id="ed-transition" onchange="onConfigChange(); renderTimeline();"></select>
+                  </div>
+                  <div class="field">
+                    <label>Transition Duration (<span id="lbl-tdur">0.25s</span>)</label>
+                    <input id="ed-tdur" type="range" min="0.1" max="0.8" step="0.05" value="0.25" oninput="document.getElementById('lbl-tdur').textContent=parseFloat(this.value).toFixed(2)+'s'" />
+                  </div>
+                  <div class="field" style="justify-content:flex-end">
+                    <button class="btn sm" onclick="resetAdjustments()">↺ Reset Grade</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- TAB 3: TEXT, CAPTIONS & STICKERS -->
+              <div class="tool-panel" id="tool-panel-text">
+                <div class="panel-bar">
+                  <span class="sub-label" style="margin:0">Caption Style &amp; Stickers</span>
+                  <button class="btn sm blue" onclick="runAutoCaptions()">💬 1-Tap Auto Captions</button>
+                </div>
+                <div class="chip-row" id="caption-chips"></div>
+
+                <div class="form-grid" style="margin-top:6px">
+                  <div class="field">
+                    <label>Caption Position</label>
+                    <select id="ed-cap-pos" onchange="applyLivePreviewStyles()">
+                      <option value="auto">Auto (Preset Safe)</option>
+                      <option value="center">Center Kinetic</option>
+                      <option value="bottom">Bottom Safe</option>
+                      <option value="top">Top Hook</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label>Text Size (<span id="lbl-fscale">1.0x</span>)</label>
+                    <input id="ed-fscale" type="range" min="0.7" max="1.4" step="0.05" value="1.0" oninput="document.getElementById('lbl-fscale').textContent=parseFloat(this.value).toFixed(2)+'x'; applyLivePreviewStyles();" />
+                  </div>
+                  <div class="field">
+                    <label>Creator Sticker Badge</label>
+                    <select id="ed-sticker" onchange="applyLivePreviewStyles()"></select>
+                  </div>
+                  <div class="field">
+                    <label>Selected Clip Kinetic Text</label>
+                    <input id="clip-screen-text" type="text" placeholder="KINETIC CAPTION" oninput="updateSelectedClip('screen_text', this.value)" />
+                  </div>
+                  <div class="field full">
+                    <label>Selected Clip Voiceover Script (Hindi / Narration)</label>
+                    <textarea id="clip-voice-text" rows="2" placeholder="Voiceover line for this clip..." oninput="updateSelectedClip('voice_hindi', this.value)"></textarea>
+                  </div>
+                </div>
+
+                <div class="divider"></div>
+                <div class="panel-bar">
+                  <span class="sub-label" style="margin:0">All Script Beats</span>
+                  <button class="btn sm ghost" onclick="addSegment()">+ Add Beat</button>
                 </div>
                 <div class="segments-list" id="segments-list"></div>
               </div>
 
-              <details class="card console-drawer" id="console-drawer">
-                <summary class="console-summary">
-                  <span>Live Engine Log</span>
-                  <span id="job-badge" class="muted">idle</span>
-                </summary>
-                <pre class="console-pre" id="job-log">Ready.</pre>
-              </details>
+              <!-- TAB 4: AUDIO CLEANUP, SILENCE REMOVAL, DETACH & VOICEOVER -->
+              <div class="tool-panel" id="tool-panel-audio">
+                <div class="form-grid">
+                  <div class="field">
+                    <label>Primary Speech Track</label>
+                    <select id="ed-audio" onchange="onConfigChange()">
+                      <option value="hindi-tts">Hindi AI Voice (YPP Safe)</option>
+                      <option value="custom-voiceover">My Recorded / Detached VO</option>
+                      <option value="english-dub">Keep Source Audio</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label>AI Voice Actor</label>
+                    <select id="ed-voice">
+                      <option value="hi-IN-MadhurNeural">Madhur (Hindi Male)</option>
+                      <option value="hi-IN-SwaraNeural">Swara (Hindi Female)</option>
+                      <option value="en-US-AndrewNeural">Andrew (English)</option>
+                    </select>
+                  </div>
+                  <div class="field check-wrap full">
+                    <label><input id="ed-cleanup" type="checkbox" checked /> <strong>Audio Cleanup</strong> — Remove background hum/noise &amp; boost vocal clarity (FFmpeg afftdn)</label>
+                  </div>
+                </div>
+
+                <!-- Clipchamp Voiceover + Detach Audio + Silence Removal Studio -->
+                <div class="vo-box">
+                  <div class="panel-bar">
+                    <strong>🎙️ Voiceover, Detach &amp; Silence Removal</strong>
+                    <span class="muted" id="vo-status">No custom voiceover loaded</span>
+                  </div>
+                  <div class="btn-group" style="flex-wrap:wrap">
+                    <button class="btn sm primary" id="btn-rec-vo" onclick="toggleVoiceRecording()">● Record Mic</button>
+                    <label class="btn sm" style="cursor:pointer">
+                      📂 Import Audio
+                      <input type="file" accept="audio/*" style="display:none" onchange="uploadVoiceoverFile(this.files[0])" />
+                    </label>
+                    <button class="btn sm" onclick="detachSourceAudio()" title="Clipchamp Detach Audio from source video">🔊 Detach Audio</button>
+                    <button class="btn sm blue" onclick="removeAudioSilences()" title="Clipchamp Auto-Cut Silences from voiceover">🔇 Cut Silences</button>
+                  </div>
+                  <audio id="vo-player" controls style="height:28px;width:100%"></audio>
+                </div>
+
+                <div class="form-grid" style="margin-top:6px">
+                  <div class="field">
+                    <label>BGM Soundtrack</label>
+                    <select id="ed-bgm" onchange="onConfigChange(); loadBgmAnalysis();"></select>
+                  </div>
+                  <div class="field" style="justify-content:flex-end">
+                    <button class="btn sm blue" onclick="findAndSnapBeats(true)">⚡ Find Beats &amp; Snap Cuts</button>
+                  </div>
+                  <div class="field">
+                    <label>Voice Volume (<span id="lbl-vvol">100%</span>)</label>
+                    <input id="ed-vvol" type="range" min="0" max="2" step="0.05" value="1.0" oninput="document.getElementById('lbl-vvol').textContent=Math.round(this.value*100)+'%'" />
+                  </div>
+                  <div class="field">
+                    <label>BGM Volume (<span id="lbl-bvol">22%</span>)</label>
+                    <input id="ed-bvol" type="range" min="0" max="0.8" step="0.02" value="0.22" oninput="document.getElementById('lbl-bvol').textContent=Math.round(this.value*100)+'%'" />
+                  </div>
+                  <div class="field">
+                    <label>BGM Fade-In (<span id="lbl-bfadein">0.0s</span>)</label>
+                    <input id="ed-bfadein" type="range" min="0" max="4" step="0.2" value="0.0" oninput="document.getElementById('lbl-bfadein').textContent=parseFloat(this.value).toFixed(1)+'s'" />
+                  </div>
+                  <div class="field">
+                    <label>BGM Fade-Out (<span id="lbl-bfade">1.2s</span>)</label>
+                    <input id="ed-bfade" type="range" min="0" max="4" step="0.2" value="1.2" oninput="document.getElementById('lbl-bfade').textContent=parseFloat(this.value).toFixed(1)+'s'" />
+                  </div>
+                  <div class="field check-wrap full">
+                    <label><input id="ed-duck" type="checkbox" checked /> Sidechain BGM Ducking (Auto lower music while speaking)</label>
+                  </div>
+                </div>
+              </div>
+
+              <!-- TAB 5: YOUTUBE STUDIO SEO & THUMBNAIL A/B LAB -->
+              <div class="tool-panel" id="tool-panel-studio">
+                <div class="panel-bar">
+                  <strong>YouTube SEO &amp; Hook Lab</strong>
+                  <button class="btn primary sm" onclick="generateStudioSeo()">✨ Generate 3 Titles &amp; Hooks</button>
+                </div>
+                <div class="field">
+                  <label>Related 16:9 Video Link (Shorts -> Recap Funnel)</label>
+                  <select id="seo-related-pick" onchange="pickRelatedChannelTarget(this.value)" style="margin-bottom:4px">
+                    <option value="">— Pick from Your Channel Videos —</option>
+                  </select>
+                  <input id="seo-related-url" type="text" placeholder="https://youtu.be/... (optional)" />
+                </div>
+                <div id="seo-titles-list" class="seo-opt-list"></div>
+                <div id="seo-hooks-list" class="seo-opt-list"></div>
+                <div class="form-grid">
+                  <div class="field full">
+                    <label>SEO Tags (comma-separated)</label>
+                    <input id="seo-tags" type="text" placeholder="#shorts, anime hindi, black clover..." />
+                  </div>
+                  <div class="field full">
+                    <label>SEO Description &amp; Pinned Comment</label>
+                    <textarea id="seo-desc" rows="2" placeholder="Generated SEO description..."></textarea>
+                  </div>
+                </div>
+                <div class="divider"></div>
+                <div class="panel-bar">
+                  <strong>1280×720 Thumbnail A/B Studio</strong>
+                  <div class="btn-group">
+                    <button class="btn sm blue" onclick="generateStudioThumb('A')">🖼 Gen A</button>
+                    <button class="btn sm" onclick="generateStudioThumb('B')">🖼 Gen B</button>
+                  </div>
+                </div>
+                <div class="form-grid">
+                  <div class="field">
+                    <label>Thumbnail Headline</label>
+                    <input id="th-headline" type="text" placeholder="HIDDEN TRUTH" />
+                  </div>
+                  <div class="field">
+                    <label>Badge Tag</label>
+                    <input id="th-badge" type="text" value="HINDI" />
+                  </div>
+                  <div class="field full">
+                    <label>Optional Cloudflare Flux BG Prompt (leave blank to grab video frame)</label>
+                    <input id="th-prompt" type="text" placeholder="Dark anime warrior glowing crimson eyes dramatic lighting" />
+                  </div>
+                </div>
+                <div class="thumb-ab-grid" id="thumb-ab-grid">
+                  <div class="muted" style="font-size:11px;grid-column:1/-1">Click Gen A / Gen B to create 1280×720 thumbnails at $0 cost.</div>
+                </div>
+              </div>
+
+              <!-- TAB 6: EXPORT & PRE-FLIGHT -->
+              <div class="tool-panel" id="tool-panel-export">
+                <div class="form-grid">
+                  <div class="field">
+                    <label>Resolution</label>
+                    <select id="ed-quality">
+                      <option value="1080p">1080p Full HD (Recommended)</option>
+                      <option value="720p">720p Fast Draft</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label>Frame Rate</label>
+                    <select id="ed-fps">
+                      <option value="30">30 fps (Standard)</option>
+                      <option value="60">60 fps (Ultra Smooth)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="divider"></div>
+                <div class="sub-label">Pre-Flight Copyright, Shorts Feed &amp; Hook Safety</div>
+                <div id="ed-checks-list" class="checks-list"></div>
+                <div class="btn-group" style="margin-top:8px">
+                  <button class="btn" onclick="saveTimeline()">💾 Save Project</button>
+                  <button class="btn primary" onclick="runRender()">▶ Export Final MP4</button>
+                </div>
+              </div>
             </div>
           </div>
+
+          <!-- Bottom Multi-Track Visual Timeline (Clipchamp + YouTube Create) -->
+          <div class="card timeline-dock">
+            <div class="tl-toolbar">
+              <div class="btn-group">
+                <strong>Timeline</strong>
+                <span class="pill" id="tl-total-dur">0.0s</span>
+                <span class="pill" id="tl-bpm-badge">BPM —</span>
+                <label class="muted" style="display:flex;align-items:center;gap:4px;font-size:11px">
+                  Zoom <input id="tl-zoom" type="range" min="1" max="2.5" step="0.25" value="1" style="width:68px" oninput="renderTimeline()" />
+                </label>
+              </div>
+              <div class="btn-group">
+                <button class="btn sm" onclick="undoTimeline()" title="Undo (Ctrl+Z)">↶ Undo</button>
+                <button class="btn sm" onclick="redoTimeline()" title="Redo (Ctrl+Y)">↷ Redo</button>
+                <button class="btn sm" onclick="splitClipAtPlayhead()">✂️ Split (S)</button>
+                <button class="btn sm" onclick="addSegment()">+ Beat</button>
+                <button class="btn sm" onclick="findAndSnapBeats(true)">⚡ Snap Beats</button>
+                <button class="btn sm" onclick="saveTimeline()">💾 Save</button>
+              </div>
+            </div>
+
+            <div class="tl-scroll">
+              <div class="tl-tracks" id="tl-tracks-inner">
+                <div class="tl-row">
+                  <div class="tl-lbl">Time</div>
+                  <div class="tl-ruler" id="tl-ruler" onclick="scrubTimeline(event)">
+                    <div class="tl-playhead" id="tl-playhead" style="left:0%"></div>
+                  </div>
+                </div>
+                <div class="tl-row">
+                  <div class="tl-lbl">
+                    <span>Video</span>
+                    <button class="trk-btn" id="trk-lock-video" onclick="toggleTrackLock('video')" title="Lock/Unlock Video Track">🔓</button>
+                  </div>
+                  <div class="tl-lane" id="tl-video-lane"></div>
+                </div>
+                <div class="tl-row">
+                  <div class="tl-lbl">
+                    <span>Text</span>
+                    <button class="trk-btn" id="trk-mute-text" onclick="toggleTrackMute('text')" title="Show/Hide Caption Preview">👁</button>
+                  </div>
+                  <div class="tl-lane tl-cap-lane" id="tl-caption-lane"></div>
+                </div>
+                <div class="tl-row">
+                  <div class="tl-lbl">
+                    <span>Beats</span>
+                    <button class="trk-btn" id="trk-mute-bgm" onclick="toggleTrackMute('bgm')" title="Mute/Unmute BGM">🔊</button>
+                  </div>
+                  <div class="tl-lane tl-audio-lane" id="tl-audio-lane" onclick="scrubTimeline(event)">
+                    <div class="waveform-bars" id="waveform-bars"></div>
+                    <div class="beat-pins" id="beat-pins"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live Engine Log Drawer -->
+          <details class="card console-drawer" id="console-drawer">
+            <summary class="console-summary">
+              <span>Live Engine Log</span>
+              <span id="job-badge" class="muted">idle</span>
+            </summary>
+            <pre class="console-pre" id="job-log">Ready.</pre>
+          </details>
         </section>
 
         <!-- 3. CONTENT -->
         <section class="view" id="view-content">
           <div class="content-tabs">
             <button class="tab-btn active" id="tab-btn-exports" onclick="switchContentTab('exports')">Studio Exports</button>
-            <button class="tab-btn" id="tab-btn-channel" onclick="switchContentTab('channel')">YouTube Channel (66)</button>
-            <input id="content-search" type="text" placeholder="Filter videos..." oninput="renderContentViews()" style="max-width:250px;margin-left:auto" />
+            <button class="tab-btn" id="tab-btn-channel" onclick="switchContentTab('channel')">My YT Channel</button>
+            <button class="tab-btn" id="tab-btn-comments" onclick="switchContentTab('comments')">Comments &amp; AI</button>
+            <button class="tab-btn" id="tab-btn-calendar" onclick="switchContentTab('calendar')">Playlists &amp; Calendar</button>
+            <button class="btn sm" onclick="downloadContentCsv()" title="Export all studio assets & schedule to CSV">📥 Export CSV</button>
+            <input id="content-search" type="text" placeholder="Filter videos..." oninput="renderContentViews()" style="max-width:220px;margin-left:auto" />
           </div>
 
           <div class="content-split" id="content-tab-exports">
@@ -270,8 +756,19 @@
               <video id="insp-player" controls playsinline></video>
               <div id="insp-meta" class="insp-meta">Select a rendered video from the left table.</div>
               <div id="insp-checks" class="checks-list"></div>
+              <div class="insp-form">
+                <div class="field"><label>YouTube Title</label><input id="insp-title" type="text" placeholder="Video Title..." /></div>
+                <div class="field"><label>Tags (comma-separated)</label><input id="insp-tags" type="text" placeholder="shorts, anime, hindi" /></div>
+                <div class="form-grid">
+                  <div class="field"><label>Related 16:9 URL</label><input id="insp-related" type="text" placeholder="https://youtu.be/..." /></div>
+                  <div class="field"><label>Schedule Publish (Optional)</label><input id="insp-schedule" type="datetime-local" /></div>
+                </div>
+                <div class="field"><label>Description</label><textarea id="insp-desc" rows="2" placeholder="Description..."></textarea></div>
+              </div>
               <div class="insp-actions">
-                <button class="btn primary" onclick="uploadExportYT()">📤 Upload Private to YT</button>
+                <button class="btn sm" onclick="saveExportMetadata()">💾 Save Meta</button>
+                <button class="btn sm blue" onclick="generateThumbForSelectedExport()">🖼 Gen 1280px Thumb</button>
+                <button class="btn primary" onclick="uploadExportYT()">📤 Upload / Schedule YT</button>
                 <button class="btn" onclick="uploadExportDrive()">☁️ Backup Drive</button>
                 <button class="btn danger" onclick="deleteExport()">🗑 Delete</button>
               </div>
@@ -284,13 +781,108 @@
             </div>
           </div>
 
-          <div class="card table-card" id="content-tab-channel" style="display:none">
-            <table>
-              <thead>
-                <tr><th>Video Title</th><th>Type</th><th>Franchise</th><th>Views</th><th>Action</th></tr>
-              </thead>
-              <tbody id="channel-tbody"></tbody>
-            </table>
+          <div id="content-tab-channel" style="display:none">
+            <div id="yt-studio-scope-banner" class="notice-banner" style="display:none;margin-bottom:10px">
+              <span>Live Private/Scheduled edits require upgraded YouTube Studio OAuth permissions (one-time browser popup). Currently showing public channel catalog.</span>
+              <button class="btn sm primary" onclick="runAction('oauth')">🔑 Authorize Studio Control</button>
+            </div>
+            <div class="panel-bar" style="margin-bottom:8px">
+              <div class="chips" style="margin:0">
+                <button class="chip active" data-priv="all" onclick="filterLiveVideos('all')">All Uploads</button>
+                <button class="chip" data-priv="private" onclick="filterLiveVideos('private')">Private</button>
+                <button class="chip" data-priv="scheduled" onclick="filterLiveVideos('scheduled')">Scheduled</button>
+                <button class="chip" data-priv="unlisted" onclick="filterLiveVideos('unlisted')">Unlisted</button>
+                <button class="chip" data-priv="public" onclick="filterLiveVideos('public')">Public</button>
+              </div>
+              <button class="btn sm" onclick="loadLiveChannelVideos(true)">↻ Sync YT Studio</button>
+            </div>
+            <div class="content-split">
+              <div class="card table-card">
+                <table>
+                  <thead>
+                    <tr><th>Video</th><th>Status</th><th>Views</th><th>AVD / Stats</th><th>Action</th></tr>
+                  </thead>
+                  <tbody id="channel-tbody"></tbody>
+                </table>
+              </div>
+              <div class="card inspector" id="live-yt-inspector">
+                <div class="card-head">
+                  <h2>Live YouTube Video Control</h2>
+                  <a id="live-studio-link" href="https://studio.youtube.com" target="_blank" class="btn ghost sm">Open in YT Studio ↗</a>
+                </div>
+                <div id="live-yt-meta" class="insp-meta">Select any uploaded video on the left to manage metadata, privacy, schedule, playlists, or thumbnail.</div>
+                <div class="insp-form">
+                  <div class="field"><label>Title (Max 100 chars)</label><input id="live-title" type="text" /></div>
+                  <div class="field"><label>Description</label><textarea id="live-desc" rows="3"></textarea></div>
+                  <div class="form-grid">
+                    <div class="field"><label>Tags (CSV)</label><input id="live-tags" type="text" /></div>
+                    <div class="field"><label>Privacy</label>
+                      <select id="live-privacy">
+                        <option value="private">Private</option>
+                        <option value="unlisted">Unlisted</option>
+                        <option value="public">Public</option>
+                      </select>
+                    </div>
+                    <div class="field"><label>Schedule publishAt (forces Private)</label><input id="live-schedule" type="datetime-local" /></div>
+                    <div class="field"><label>Assign to Playlist</label><select id="live-playlist"><option value="">— Select Playlist —</option></select></div>
+                  </div>
+                </div>
+                <div class="insp-actions">
+                  <button class="btn sm" onclick="aiOptimizeLiveSelected()">✨ AI Polish Title/Tags</button>
+                  <button class="btn primary sm" onclick="saveLiveVideoChanges()">🚀 Push Changes to YT</button>
+                  <button class="btn sm blue" onclick="addLiveVideoToSelectedPlaylist()">+ Playlist</button>
+                  <button class="btn sm" onclick="pushLiveThumbnail()">🖼 Attach Latest Thumb</button>
+                  <button class="btn sm" onclick="pushLiveCaptions()">💬 Push Captions (.SRT)</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- COMMENTS & AI REPLIES TAB -->
+          <div id="content-tab-comments" style="display:none">
+            <div class="card">
+              <div class="card-head">
+                <div class="btn-group">
+                  <h2>Viewer Comments &amp; AI Reply Assistant</h2>
+                  <select id="comments-video-filter" onchange="loadChannelComments()" style="width:240px">
+                    <option value="">All Channel Videos</option>
+                  </select>
+                </div>
+                <div class="btn-group">
+                  <button class="btn sm blue" onclick="draftAllAiReplies()">✨ Draft AI Hinglish Replies</button>
+                  <button class="btn sm" onclick="loadChannelComments()">↻ Refresh Comments</button>
+                </div>
+              </div>
+              <div id="comments-list" class="comments-list">
+                <div class="muted">Click Refresh Comments to inspect recent fan comments.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- PLAYLISTS & PUBLISH CALENDAR TAB -->
+          <div id="content-tab-calendar" style="display:none">
+            <div class="content-split">
+              <div class="card">
+                <div class="card-head">
+                  <h2>7-Day Peak Publish Calendar (18:30 &amp; 20:30 IST)</h2>
+                  <button class="btn ghost sm" onclick="loadPublishCalendar()">↻ Refresh</button>
+                </div>
+                <div id="calendar-grid" class="calendar-grid"></div>
+              </div>
+              <div class="card">
+                <div class="card-head">
+                  <h2>Channel Playlists</h2>
+                  <button class="btn ghost sm" onclick="loadPlaylists()">↻ Sync</button>
+                </div>
+                <div class="form-grid" style="margin-bottom:8px">
+                  <div class="field"><label>New Playlist Title</label><input id="pl-new-title" type="text" placeholder="e.g. Black Clover Hindi" /></div>
+                  <div class="field"><label>Privacy</label><select id="pl-new-priv"><option value="public">Public</option><option value="unlisted">Unlisted</option><option value="private">Private</option></select></div>
+                </div>
+                <button class="btn primary sm" onclick="createNewPlaylist()">+ Create Playlist</button>
+                <div class="divider"></div>
+                <div id="playlists-list" class="action-stack"></div>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -333,6 +925,10 @@
         <button class="btn ghost sm" onclick="closeSettings()">✕</button>
       </div>
       <div class="form-grid">
+        <div class="field full">
+          <label>YouTube Studio &amp; Google Permission Scopes</label>
+          <div class="env-strip" id="oauth-scope-pills"></div>
+        </div>
         <div class="field full"><label>GEMINI_API_KEY</label><input id="set-gemini" type="password" placeholder="Leave blank to keep existing" /></div>
         <div class="field"><label>GEMINI_MODEL</label><input id="set-model" type="text" value="gemini-2.5-flash" /></div>
         <div class="field"><label>YTDLP_COOKIES_BROWSER</label><input id="set-cookies" type="text" placeholder="edge or chrome" /></div>
@@ -341,9 +937,16 @@
         <div class="field"><label>GOOGLE_CLIENT_ID</label><input id="set-g-id" type="text" placeholder="Optional override" /></div>
         <div class="field"><label>GOOGLE_CLIENT_SECRET</label><input id="set-g-sec" type="password" placeholder="Optional override" /></div>
         <div class="field full"><label>GOOGLE_REFRESH_TOKEN</label><input id="set-g-ref" type="password" placeholder="Optional override" /></div>
+        <div class="field full">
+          <div class="panel-bar">
+            <label>🤖 AI Agent MCP Server Config (Antigravity / Claude Code / Codex)</label>
+            <button class="btn sm" onclick="copyMcpConfig()">📋 Copy MCP Config</button>
+          </div>
+          <textarea id="mcp-config-json" rows="4" readonly style="font-family:Consolas,monospace;font-size:11px"></textarea>
+        </div>
       </div>
       <div class="modal-foot">
-        <button class="btn" onclick="runAction('oauth')">🔑 Setup Google OAuth</button>
+        <button class="btn blue" onclick="runAction('oauth')">🔑 Upgrade / Re-Authorize Studio OAuth</button>
         <button class="btn" onclick="runAction('analyze_style')">🎨 Analyze STYLE refrence/</button>
         <button class="btn primary" onclick="saveSettings()">Save Keys</button>
       </div>
@@ -351,6 +954,6 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=7"></script>
 </body>
 </html>

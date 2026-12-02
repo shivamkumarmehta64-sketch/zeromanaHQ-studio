@@ -23,7 +23,15 @@ from hermes_agent import (
     escape_ffmpeg_filter_path,
     supports_nvenc,
 )
-from media_pipeline import get_ffmpeg_drawtext_font
+from media_pipeline import (
+    apply_brand_overlay_filters,
+    apply_sticker_badge_filter,
+    build_audio_mix_graph,
+    build_clip_visual_filters,
+    build_xfade_chain,
+    get_ffmpeg_drawtext_font,
+    resolve_canvas_dimensions,
+)
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 
@@ -108,13 +116,30 @@ def render_manga_short(
     out_mp4: Path,
     bgm_path: Path | None = None,
     hook_overlay: Path | None = None,
+    aspect_ratio: str = "9:16",
+    filter_preset: str = "studio",
+    adjust: dict[str, Any] | None = None,
+    effect: str = "none",
+    transition: str = "none",
+    transition_duration: float = 0.25,
+    sticker_badge: str = "none",
+    audio_cleanup: bool = False,
+    voice_volume: float = 1.0,
+    bgm_volume: float = 0.22,
+    bgm_ducking: bool = True,
+    bgm_fade_out: float = 1.2,
+    bgm_fade_in: float = 0.0,
+    export_fps: int = 30,
+    export_quality: str = "1080p",
 ) -> None:
-    """Animate manga panels with Ken Burns motion, Hindi VO, BGM ducking, and .ass captions."""
+    """Animate manga panels with Ken Burns motion, transitions, filters, audio cleanup, and captions."""
     import subprocess
 
-    fps = 30
+    fps = 60 if int(export_fps or 30) == 60 else 30
+    canvas_w, canvas_h = resolve_canvas_dimensions(aspect_ratio, export_quality)
     num_clips = max(1, len(timed_segments))
     seg_durs = [max(1.8, float(s.get("duration_sec", duration / num_clips))) for s in timed_segments]
+    per_clip_trans = [str(s.get("transition") or "") for s in timed_segments[1:]]
 
     cmd: list[str] = [ffmpeg_exe, "-y"]
     for idx, seg_dur in enumerate(seg_durs):
@@ -147,59 +172,64 @@ def render_manga_short(
 
     filter_parts: list[str] = []
     concat_labels: list[str] = []
+    vis_fx = build_clip_visual_filters(filter_preset=filter_preset, adjust=adjust, effect=effect)
+    fg_w = int(canvas_w * 0.94)
+    fg_h = int(canvas_h * 0.74)
 
     for i, seg_dur in enumerate(seg_durs):
         frames = max(30, int(round(seg_dur * fps)))
-        # Alternate zoom-in and zoom-out Ken Burns motion on blurred dark-manga 1080x1920 backdrop
+        speed = max(0.5, min(2.0, float(timed_segments[i].get("speed", 1.0) or 1.0)))
+        step = 0.0012 * speed
         if i % 2 == 0:
-            z_expr = "min(zoom+0.0012,1.12)"
+            z_expr = f"min(zoom+{step:.4f},1.15)"
         else:
-            z_expr = "if(lte(zoom,1.0),1.10,max(1.0,zoom-0.0010))"
+            z_expr = f"if(lte(zoom,1.0),1.12,max(1.0,zoom-{step:.4f}))"
 
         filter_parts.append(
-            f"[{i}:v]scale=1080:1920:force_original_aspect_ratio=increase,"
-            f"crop=1080:1920,boxblur=20:5,eq=brightness=-0.22:saturation=0.5[bg{i}]"
+            f"[{i}:v]scale={canvas_w}:{canvas_h}:force_original_aspect_ratio=increase,"
+            f"crop={canvas_w}:{canvas_h},boxblur=20:5,eq=brightness=-0.22:saturation=0.5[bg{i}]"
         )
         filter_parts.append(
-            f"[{i}:v]scale=1040:-2:force_original_aspect_ratio=decrease,"
-            f"zoompan=z='{z_expr}':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1040x1380:fps={fps}[fg{i}]"
+            f"[{i}:v]scale={fg_w}:-2:force_original_aspect_ratio=decrease,"
+            f"zoompan=z='{z_expr}':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={fg_w}x{fg_h}:fps={fps}[fg{i}]"
         )
         filter_parts.append(
-            f"[bg{i}][fg{i}]overlay=(W-w)/2:(H-h)/2-40:shortest=1,"
-            f"vignette=PI/6,fps={fps},format=yuv420p[c{i}]"
+            f"[bg{i}][fg{i}]overlay=(W-w)/2:(H-h)/2-20:shortest=1,"
+            f"{vis_fx},fps={fps},settb=AVTB,format=yuv420p[c{i}]"
         )
         concat_labels.append(f"[c{i}]")
 
-    filter_parts.append(f"{''.join(concat_labels)}concat=n={len(seg_durs)}:v=1:a=0[canvas]")
-    cur_v = "[canvas]"
+    cur_v, _, out_dur = build_xfade_chain(
+        clip_labels=concat_labels,
+        clip_durs=seg_durs,
+        default_transition=transition,
+        transition_dur=transition_duration,
+        filter_parts=filter_parts,
+        per_clip_transitions=per_clip_trans,
+    )
 
-    if use_hook:
+    if use_hook and aspect_ratio == "9:16" and canvas_w == 1080:
         filter_parts.append(f"{cur_v}[{hook_idx}:v]overlay=0:0:eof_action=pass[with_hook]")
         cur_v = "[with_hook]"
 
-    if use_watermark:
-        filter_parts.append(f"[{wm_idx}:v]scale=175:-1,format=rgba,colorchannelmixer=aa=0.82[wm]")
-        filter_parts.append(f"{cur_v}[wm]overlay=W-w-36:48[with_wm]")
-        cur_v = "[with_wm]"
-
-    font_opt = get_ffmpeg_drawtext_font()
-    filter_parts.append(
-        f"{cur_v}drawtext=text='@ZEROMANAHQ':{font_opt}:"
-        f"fontsize=42:fontcolor=white@0.85:borderw=3:bordercolor=black:x=(w-text_w)/2:y=h-175[with_handle]"
-    )
+    cur_v = apply_brand_overlay_filters(cur_v, wm_idx, use_watermark, canvas_w, canvas_h, aspect_ratio, filter_parts)
+    cur_v = apply_sticker_badge_filter(cur_v, sticker_badge, canvas_w, canvas_h, filter_parts)
 
     escaped_ass = escape_ffmpeg_filter_path(ass_path)
-    filter_parts.append(f"[with_handle]ass='{escaped_ass}'[vout]")
+    filter_parts.append(f"{cur_v}ass='{escaped_ass}'[vout]")
 
-    filter_parts.append(f"[{voice_idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[speech]")
-    if use_bgm:
-        filter_parts.append("[speech]asplit=2[sp_sc][sp_mix]")
-        filter_parts.append(f"[{bgm_idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=0.22[bgm_pre]")
-        filter_parts.append("[bgm_pre][sp_sc]sidechaincompress=threshold=0.025:ratio=6:attack=25:release=280[bgm_ducked]")
-        filter_parts.append("[sp_mix][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2[amixed]")
-        filter_parts.append("[amixed]loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
-    else:
-        filter_parts.append("[speech]loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
+    build_audio_mix_graph(
+        speech_input_filter=f"[{voice_idx}:a]",
+        bgm_idx=bgm_idx if use_bgm else -1,
+        filter_parts=filter_parts,
+        total_duration=min(duration, out_dur),
+        audio_cleanup=audio_cleanup,
+        voice_volume=voice_volume,
+        bgm_volume=bgm_volume,
+        bgm_ducking=bgm_ducking,
+        bgm_fade_out=bgm_fade_out,
+        bgm_fade_in=bgm_fade_in,
+    )
 
     use_nvenc = supports_nvenc(ffmpeg_exe)
     v_codec_args = (
@@ -232,4 +262,4 @@ def render_manga_short(
 
     subprocess.run(cmd, check=True)
     enc = "h264_nvenc (GPU)" if use_nvenc else "libx264 (CPU)"
-    print(f"[MangaConverter] Rendered motion-comic Short [{enc}] -> {out_mp4}")
+    print(f"[MangaConverter] Rendered motion-comic Short ({canvas_w}x{canvas_h}@{fps}) [{enc}] -> {out_mp4}")

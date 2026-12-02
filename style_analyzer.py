@@ -17,7 +17,8 @@ import cv2
 import numpy as np
 from scenedetect import ContentDetector, detect
 
-REPO_ROOT = Path(__file__).resolve().parent
+from app_paths import REPO_ROOT
+
 STYLE_DIR = REPO_ROOT / "STYLE refrence"
 PROFILE_PATH = STYLE_DIR / "style_profile.json"
 
