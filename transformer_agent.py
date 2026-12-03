@@ -42,6 +42,7 @@ from hermes_agent import (
     WORK_ROOT,
     build_custom_voiceover_and_ass,
     escape_ffmpeg_filter_path,
+    generate_en_jp_voice_and_ass,
     generate_hindi_voice_and_ass,
     generate_script,
     get_ffmpeg_exe,
@@ -56,6 +57,7 @@ from media_pipeline import (
     build_clip_visual_filters,
     build_xfade_chain,
     detect_bgm_beats,
+    detect_emotion_from_text,
     detect_face_center_x,
     get_ffmpeg_drawtext_font,
     get_impact_font_path,
@@ -158,22 +160,26 @@ def download_source_url(url: str, ffmpeg_exe: str) -> tuple[Path, str]:
 
 
 def detect_scene_timestamps(ffmpeg_exe: str, video_path: Path, max_clips: int = 8) -> list[float]:
-    """Detect hard scene-change timestamps via PySceneDetect, falling back to evenly spaced timestamps."""
+    """Detect hard scene-change timestamps via PySceneDetect, with fast keyframe sampling for large episodes."""
     info = probe_video_info(video_path)
     dur = info["duration"]
     timestamps: list[float] = []
-    try:
-        scenes = scenedetect_detect(str(video_path), ContentDetector(threshold=27.0))
-        for start, _ in scenes:
-            t = start.get_seconds()
-            if 0.3 < t < dur - 2.2 and (not timestamps or t - timestamps[-1] >= 1.8):
-                timestamps.append(round(t, 2))
-    except Exception:
-        pass
+    is_large_episode = dur > 120.0 or (video_path.exists() and video_path.stat().st_size > 80_000_000)
+    if not is_large_episode:
+        try:
+            scenes = scenedetect_detect(str(video_path), ContentDetector(threshold=27.0))
+            for start, _ in scenes:
+                t = start.seconds
+                if 0.3 < t < dur - 2.2 and (not timestamps or t - timestamps[-1] >= 1.8):
+                    timestamps.append(round(t, 2))
+        except Exception:
+            pass
 
     if len(timestamps) < max_clips:
-        step = max(1.6, (dur - 2.5) / max(1, max_clips))
-        timestamps = [round(i * step, 2) for i in range(max_clips)]
+        span_start = dur * 0.12 if dur > 120.0 else 0.5
+        span_end = max(span_start + 5.0, dur * 0.88 if dur > 120.0 else dur - 2.5)
+        step = max(1.6, (span_end - span_start) / max(1, max_clips))
+        timestamps = [round(span_start + i * step, 2) for i in range(max_clips)]
 
     return timestamps[:max_clips]
 
@@ -289,7 +295,22 @@ def render_remix_transform(
     src_has_audio = bool(info.get("has_audio", True))
     use_cinema_slit = effect == "cinema-slit"
 
-    active_segments = timed_segments[:12] if timed_segments else [{"duration_sec": duration}]
+    raw_segments = timed_segments[:12] if timed_segments else [{"duration_sec": duration}]
+    # For ~50-60s Shorts with 4 story beats, subdivide long beats into ~3.0s visual cuts so pacing stays viral
+    active_segments: list[dict[str, Any]] = []
+    target_cut = max(2.2, min(3.5, float(prof.get("avg_cut_duration", 2.6))))
+    for seg in raw_segments:
+        sd = max(1.2, float(seg.get("duration_sec", duration / max(1, len(raw_segments)))))
+        if sd > 5.0 and len(active_segments) < 14 and audio_mode != "english-dub":
+            splits = min(4, max(2, int(round(sd / target_cut))))
+            sub_dur = sd / splits
+            for _ in range(splits):
+                if len(active_segments) >= 16:
+                    break
+                active_segments.append({**{k: v for k, v in seg.items() if k != "start_sec"}, "duration_sec": round(sub_dur, 3)})
+        else:
+            active_segments.append(seg)
+    active_segments = active_segments[:16]
     num_clips = max(1, len(active_segments))
     scenes_t = detect_scene_timestamps(ffmpeg_exe, source_video, max_clips=num_clips)
     beats = detect_bgm_beats(bgm_path, max_beats=num_clips)
@@ -624,11 +645,11 @@ def _extract_creative_options(sb: dict[str, Any] | None, mode: str) -> dict[str,
         "export_fps": 60 if int(s.get("export_fps") or 30) == 60 else 30,
         "canvas_w": canvas_w,
         "canvas_h": canvas_h,
-        "filter_preset": str(s.get("filter_preset") or "studio"),
+        "filter_preset": str(s.get("filter_preset") or ("studio" if mode == "longform-recap" else "anime-pop")),
         "adjust": s.get("adjust") if isinstance(s.get("adjust"), dict) else None,
         "effect": str(s.get("effect") or "none"),
-        "transition": str(s.get("transition") or "none"),
-        "transition_duration": float(s.get("transition_duration") or 0.25),
+        "transition": str(s.get("transition") or ("none" if mode == "longform-recap" else "fade")),
+        "transition_duration": float(s.get("transition_duration") or 0.14),
         "caption_style": str(s.get("caption_style") or "crimson-impact"),
         "caption_position": str(s.get("caption_position") or "auto"),
         "font_scale": float(s.get("font_scale") or 1.0),
@@ -682,6 +703,18 @@ def _prepare_narration_and_captions(
             font_scale=opts["font_scale"],
         )
         return None, ass_path, timed_segments, duration
+
+    if audio_mode == "en-jp-mix":
+        return generate_en_jp_voice_and_ass(
+            segments=segments,
+            work_dir=work_dir,
+            ffmpeg_exe=ffmpeg_exe,
+            caption_style=opts["caption_style"],
+            caption_position=opts["caption_position"],
+            play_res_x=opts["canvas_w"],
+            play_res_y=opts["canvas_h"],
+            font_scale=opts["font_scale"],
+        )
 
     return generate_hindi_voice_and_ass(
         segments,
@@ -779,7 +812,7 @@ def run_transformer(
     work_dir = WORK_ROOT / slug
     work_dir.mkdir(parents=True, exist_ok=True)
 
-    bgm_path = resolve_bgm_path(bgm, ffmpeg_exe)
+    bgm_path = resolve_bgm_path(bgm, ffmpeg_exe, emotion=detect_emotion_from_text(f"{effective_topic} {style}"))
     if sb and sb.get("segments"):
         package = {
             "title": sb.get("title") or f"{effective_topic} | Never Give Up #Shorts",
@@ -1108,7 +1141,7 @@ def main() -> None:
     parser.add_argument("--mode", choices=["ai-recreate", "remix-transform", "manga-to-short", "longform-recap"], default="ai-recreate")
     parser.add_argument("--input", type=Path, default=None, help="Source video path for remix-transform mode")
     parser.add_argument("--url", default=None, help="Instagram Reel / YouTube / TikTok / X URL to download & remix")
-    parser.add_argument("--audio-mode", choices=["hindi-tts", "english-dub", "custom-voiceover"], default="hindi-tts")
+    parser.add_argument("--audio-mode", choices=["hindi-tts", "english-dub", "custom-voiceover", "en-jp-mix"], default="hindi-tts")
     parser.add_argument("--bgm", default="auto", help="BGM filename in STYLE refrence/bgm/, 'auto', or 'none'")
     parser.add_argument("--mirror", action="store_true", help="Horizontally mirror source clips in remix-transform")
     parser.add_argument("--watermark-mask", default="none", help="Blur zone for source watermarks (none, top-left, top-right, bottom-left, bottom-right, bottom-center)")

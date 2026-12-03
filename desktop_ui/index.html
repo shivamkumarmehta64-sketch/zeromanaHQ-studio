@@ -5,84 +5,98 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ZeroManaHQ Studio</title>
   <link rel="icon" type="image/png" href="/assets/logo.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=6" />
+  <link rel="stylesheet" href="/static/styles.css?v=9" />
 </head>
 <body>
   <div class="studio-shell">
-    <!-- Studio Sidebar -->
-    <aside class="sidebar">
-      <div class="channel-header">
-        <img src="/assets/logo.png" alt="ZeroManaHQ" class="avatar" />
-        <div class="channel-name">ZeroManaHQ</div>
-        <div class="channel-sub" id="sb-channel-sub">109 subscribers · Studio</div>
+    <!-- Windows 11 Clipchamp-Style Top App Bar -->
+    <header class="win-titlebar">
+      <div class="win-brand">
+        <img src="/assets/logo.png" alt="ZeroManaHQ" class="avatar-sm" />
+        <div class="win-brand-text">
+          <span class="channel-name">ZeroManaHQ Studio</span>
+          <span class="channel-sub" id="sb-channel-sub">Clipchamp-First · RTX 3050</span>
+        </div>
       </div>
 
-      <nav class="nav">
-        <button class="nav-btn active" data-view="dashboard">
-          <span class="ico">▤</span><span>Dashboard</span>
+      <nav class="win-nav" aria-label="Workspace views">
+        <button class="nav-btn active" data-view="editor" title="Create studio (Clipchamp workspace)">
+          <span class="ico">✦</span><span>Editor</span>
         </button>
-        <button class="nav-btn" data-view="editor">
-          <span class="ico">✦</span><span>Create &amp; Edit</span>
+        <button class="nav-btn" data-view="content" title="Publish and manage channel">
+          <span class="ico">▶</span><span>Publish</span>
         </button>
-        <button class="nav-btn" data-view="content">
-          <span class="ico">▶</span><span>Content</span>
+        <button class="nav-btn" data-view="trends" title="Discover trends and ideas">
+          <span class="ico">↗</span><span>Discover</span>
         </button>
-        <button class="nav-btn" data-view="trends">
-          <span class="ico">↗</span><span>Trends</span>
+        <button class="nav-btn" data-view="dashboard" title="Channel overview">
+          <span class="ico">⌂</span><span>Overview</span>
         </button>
       </nav>
 
-      <div class="sidebar-bottom">
+      <div class="win-actions">
+        <span id="page-title" style="display:none">Create studio</span>
+        <div class="hw-strip" id="hw-pills"></div>
+        <div class="env-strip" id="env-pills" style="display:none"></div>
         <div class="engine-status" id="engine-status">
           <span class="dot"></span>
           <span id="engine-status-text">Idle</span>
         </div>
-        <button class="nav-btn" onclick="openSettings()">
-          <span class="ico">⚙</span><span>Settings</span>
-        </button>
-        <button class="nav-btn" onclick="openExportFolder()">
-          <span class="ico">📁</span><span>Export Folder</span>
-        </button>
+        <div class="job-chip" id="top-job-chip" style="display:none">
+          <span id="top-job-text">Working...</span>
+          <div class="job-prog"><div id="top-job-bar" style="width:8%"></div></div>
+          <button class="btn sm danger" onclick="cancelActiveJob()" title="Stop running job">✕</button>
+        </div>
+        <button class="btn sm blue" id="btn-copilot-toggle" onclick="toggleCopilotDrawer()" title="Open Safe AI Copilot (Ctrl+K)">🤖 AI Copilot</button>
+        <button class="btn sm" onclick="openNativeMediaPicker()" title="Import media (Ctrl+O)">+ Import</button>
+        <button class="btn sm" id="btn-clean-cache" onclick="cleanDiskCache()" title="Prune temporary downloads/proxies">🧹</button>
+        <button class="btn sm" onclick="openExportFolder()" title="Open export folder">📁</button>
+        <button class="btn sm" onclick="openSettings()" title="Settings and integrations">⚙</button>
       </div>
-    </aside>
+    </header>
 
     <!-- Workspace -->
     <div class="workspace">
-      <header class="topbar">
-        <div class="top-title">
-          <h1 id="page-title">Channel dashboard</h1>
-          <div class="env-strip" id="env-pills"></div>
-          <div class="hw-strip" id="hw-pills"></div>
-        </div>
-        <div class="top-actions">
-          <div class="job-chip" id="top-job-chip" style="display:none">
-            <span id="top-job-text">Working...</span>
-            <div class="job-prog"><div id="top-job-bar" style="width:8%"></div></div>
-            <button class="btn sm danger" onclick="cancelActiveJob()" title="Stop running job">✕</button>
-          </div>
-          <button class="btn sm" id="btn-clean-cache" onclick="cleanDiskCache()" title="Prune temporary downloads/proxies">🧹 Clean Cache</button>
-          <button class="btn primary" onclick="switchView('editor')">+ Create</button>
-        </div>
-      </header>
-
       <main class="main-scroll">
         <!-- 1. DASHBOARD -->
-        <section class="view active" id="view-dashboard">
+        <section class="view" id="view-dashboard">
+          <div class="dashboard-hero">
+            <div class="hero-copy">
+              <span class="eyebrow"><span class="eyebrow-dot"></span> YOUR CREATOR WORKSPACE</span>
+              <h2>Make your next upload<br /><span>your best one.</span></h2>
+              <p>From a spark of an idea to a polished, publish-ready video — your whole studio is in sync.</p>
+              <div class="hero-actions">
+                <button class="btn primary" onclick="switchView('editor')"><span aria-hidden="true">✦</span> Start creating</button>
+                <button class="btn hero-secondary" onclick="switchView('content')">Manage channel <span aria-hidden="true">→</span></button>
+              </div>
+            </div>
+            <div class="hero-art" aria-hidden="true">
+              <div class="hero-orbit hero-orbit-one"></div>
+              <div class="hero-orbit hero-orbit-two"></div>
+              <div class="hero-core"><span>ZM</span></div>
+              <span class="hero-spark hero-spark-one">✦</span>
+              <span class="hero-spark hero-spark-two">✧</span>
+            </div>
+          </div>
+
           <div class="dash-grid">
-            <div class="card">
+            <div class="card dash-featured">
               <div class="card-head">
                 <h2>Latest export</h2>
-                <button class="btn ghost sm" onclick="switchView('content')">All exports →</button>
+                <button class="btn ghost sm" onclick="switchView('content')">View library <span aria-hidden="true">→</span></button>
               </div>
               <div id="dash-latest-box" class="latest-box">
                 <div class="muted">No exports found yet.</div>
               </div>
             </div>
 
-            <div class="card">
+            <div class="card dash-analytics">
               <div class="card-head">
-                <h2>Channel analytics</h2>
-                <button class="btn ghost sm" onclick="loadChannel(true)">↻ Sync YT</button>
+                <div>
+                  <span class="eyebrow">CHANNEL PULSE</span>
+                  <h2>Channel analytics</h2>
+                </div>
+                <button class="btn ghost sm" onclick="loadChannel(true)" aria-label="Sync YouTube analytics">↻ Sync</button>
               </div>
               <div class="stat-row">
                 <div><div class="stat-lbl">Subscribers</div><div class="stat-val" id="kpi-subs">—</div></div>
@@ -96,9 +110,12 @@
               <ul id="dash-insights" class="clean-list"></ul>
             </div>
 
-            <div class="card">
+            <div class="card dash-workflows">
               <div class="card-head">
-                <h2>Quick AI workflows</h2>
+                <div>
+                  <span class="eyebrow">ONE-CLICK STARTERS</span>
+                  <h2>Choose your workflow</h2>
+                </div>
               </div>
               <div class="action-stack">
                 <button class="action-tile" onclick="quickLaunch('remix-transform')">
@@ -121,7 +138,7 @@
             </div>
 
             <!-- AI Channel Growth Coach & Everyday Copilot + YPP Tracker -->
-            <div class="card dash-wide-2" id="dash-copilot-card">
+            <div class="card dash-wide-2 dash-copilot" id="dash-copilot-card">
               <div class="card-head">
                 <div class="btn-group">
                   <h2>☀ Today's AI Daily Brief</h2>
@@ -134,7 +151,7 @@
               </div>
             </div>
 
-            <div class="card" id="dash-ypp-card">
+            <div class="card dash-ypp" id="dash-ypp-card">
               <div class="card-head">
                 <h2>🎯 YPP &amp; Analytics</h2>
                 <button class="btn ghost sm" onclick="loadStudioAnalytics(true)">↻ Sync 28d</button>
@@ -179,7 +196,7 @@
         </section>
 
         <!-- 2. CREATE & EDIT (Clipchamp 3-Panel NLE + YouTube Create Tools) -->
-        <section class="view" id="view-editor">
+        <section class="view active" id="view-editor">
           <!-- Top Project Command Bar -->
           <div class="card command-bar">
             <div class="cmd-row">
@@ -242,10 +259,10 @@
 
               <!-- Media Library -->
               <div class="rail-panel active" id="rail-panel-media">
-                <label class="btn blue sm" style="text-align:center;cursor:pointer">
-                  + Import Media / BGM
-                  <input type="file" accept="video/*,audio/*,image/*" style="display:none" onchange="importLocalMedia(this.files[0])" />
-                </label>
+                <button class="btn blue sm" type="button" onclick="openNativeMediaPicker()" style="width:100%" title="Import video, audio, or image (Ctrl+O)">
+                  + Import Media (Ctrl+O)
+                </button>
+                <input id="media-file-input" type="file" accept="video/*,audio/*,image/*" style="display:none" onchange="importLocalMedia(this.files[0])" />
                 <div class="sub-label" style="margin:6px 0 2px">Your Media Bin</div>
                 <div class="media-bin" id="media-bin-list"></div>
               </div>
@@ -514,6 +531,7 @@
                   <div class="field">
                     <label>Primary Speech Track</label>
                     <select id="ed-audio" onchange="onConfigChange()">
+                      <option value="en-jp-mix">Original EN + JP Mix (Remove Hindi)</option>
                       <option value="hindi-tts">Hindi AI Voice (YPP Safe)</option>
                       <option value="custom-voiceover">My Recorded / Detached VO</option>
                       <option value="english-dub">Keep Source Audio</option>
@@ -730,11 +748,19 @@
 
         <!-- 3. CONTENT -->
         <section class="view" id="view-content">
+          <div class="section-intro">
+            <div>
+              <span class="eyebrow">CHANNEL OPERATIONS</span>
+              <h2>Publish &amp; manage</h2>
+              <p>Review exports, tune live uploads, engage your audience, and plan what ships next.</p>
+            </div>
+            <button class="btn" onclick="openExportFolder()">Open export folder <span aria-hidden="true">↗</span></button>
+          </div>
           <div class="content-tabs">
-            <button class="tab-btn active" id="tab-btn-exports" onclick="switchContentTab('exports')">Studio Exports</button>
-            <button class="tab-btn" id="tab-btn-channel" onclick="switchContentTab('channel')">My YT Channel</button>
-            <button class="tab-btn" id="tab-btn-comments" onclick="switchContentTab('comments')">Comments &amp; AI</button>
-            <button class="tab-btn" id="tab-btn-calendar" onclick="switchContentTab('calendar')">Playlists &amp; Calendar</button>
+            <button class="tab-btn active" id="tab-btn-exports" onclick="switchContentTab('exports')">Export library</button>
+            <button class="tab-btn" id="tab-btn-channel" onclick="switchContentTab('channel')">YouTube videos</button>
+            <button class="tab-btn" id="tab-btn-comments" onclick="switchContentTab('comments')">Community</button>
+            <button class="tab-btn" id="tab-btn-calendar" onclick="switchContentTab('calendar')">Playlists &amp; calendar</button>
             <button class="btn sm" onclick="downloadContentCsv()" title="Export all studio assets & schedule to CSV">📥 Export CSV</button>
             <input id="content-search" type="text" placeholder="Filter videos..." oninput="renderContentViews()" style="max-width:220px;margin-left:auto" />
           </div>
@@ -784,7 +810,7 @@
           <div id="content-tab-channel" style="display:none">
             <div id="yt-studio-scope-banner" class="notice-banner" style="display:none;margin-bottom:10px">
               <span>Live Private/Scheduled edits require upgraded YouTube Studio OAuth permissions (one-time browser popup). Currently showing public channel catalog.</span>
-              <button class="btn sm primary" onclick="runAction('oauth')">🔑 Authorize Studio Control</button>
+              <button class="btn sm primary" onclick="runAction('oauth')">🔑 Authorize Studio + Analytics</button>
             </div>
             <div class="panel-bar" style="margin-bottom:8px">
               <div class="chips" style="margin:0">
@@ -888,6 +914,13 @@
 
         <!-- 4. TRENDS -->
         <section class="view" id="view-trends">
+          <div class="section-intro">
+            <div>
+              <span class="eyebrow">RESEARCH &amp; IDEATION</span>
+              <h2>Find your next story</h2>
+              <p>Explore what’s moving in your niche, then send a winning idea straight into the editor.</p>
+            </div>
+          </div>
           <div class="card">
             <div class="cmd-row">
               <div class="field grow">
@@ -917,6 +950,37 @@
     </div>
   </div>
 
+  <!-- Safe AI Copilot Drawer (Cloud Brain + Local RTX 3050 Hands) -->
+  <aside class="copilot-drawer" id="copilot-drawer" aria-label="Studio AI Copilot">
+    <div class="copilot-head">
+      <div>
+        <div class="copilot-title">🤖 Studio AI Copilot</div>
+        <div class="copilot-sub">🔒 Sandboxed · Cloud Brain + Local RTX 3050</div>
+      </div>
+      <button class="btn ghost sm" onclick="toggleCopilotDrawer()" title="Close Copilot">✕</button>
+    </div>
+    <div class="copilot-chips">
+      <button class="chip" onclick="sendCopilotMessage('Remove Hindi voice, add original English + Japanese mix with BGM and viral Shorts visuals')">Viral EN+JP Short</button>
+      <button class="chip" onclick="sendCopilotMessage('Run AI critic feedback and troubleshoot system')">🔍 Critic &amp; Troubleshoot</button>
+      <button class="chip" onclick="sendCopilotMessage('Check PC & RAM status')">PC &amp; RAM</button>
+      <button class="chip" onclick="sendCopilotMessage('List my media and projects')">List Media</button>
+      <button class="chip" onclick="sendCopilotMessage('Switch to 9:16 Shorts and generate captions')">9:16 + Captions</button>
+      <button class="chip" onclick="sendCopilotMessage('Generate SEO titles and hooks')">SEO &amp; Hooks</button>
+      <button class="chip" onclick="sendCopilotMessage('Clean temporary cache files')">Clean Cache</button>
+    </div>
+    <div class="copilot-messages" id="copilot-messages">
+      <div class="copilot-msg bot">
+        <div class="copilot-bubble">
+          Hi! I'm your sandboxed Studio Copilot. I can inspect your media, adjust timeline settings, generate SEO/hooks, and queue RTX 3050 exports or captions—always asking your confirmation before any heavy or destructive action.
+        </div>
+      </div>
+    </div>
+    <form class="copilot-form" onsubmit="event.preventDefault(); sendCopilotMessage();">
+      <input id="copilot-input" type="text" placeholder="Ask Copilot (e.g. 'Make 9:16 & add captions')..." autocomplete="off" />
+      <button class="btn primary sm" type="submit">Send</button>
+    </form>
+  </aside>
+
   <!-- Settings Modal -->
   <div class="modal-bg" id="settings-modal">
     <div class="modal card">
@@ -926,17 +990,20 @@
       </div>
       <div class="form-grid">
         <div class="field full">
-          <label>YouTube Studio &amp; Google Permission Scopes</label>
+          <label>Google integrations</label>
           <div class="env-strip" id="oauth-scope-pills"></div>
+          <div class="muted">Drive and upload access use the standard OAuth profile. Live Studio controls and Analytics use a separate authorization.</div>
         </div>
         <div class="field full"><label>GEMINI_API_KEY</label><input id="set-gemini" type="password" placeholder="Leave blank to keep existing" /></div>
+        <div class="field"><label>HF_TOKEN (Hugging Face Fallback)</label><input id="set-hf-token" type="password" placeholder="hf_... (optional)" /></div>
         <div class="field"><label>GEMINI_MODEL</label><input id="set-model" type="text" value="gemini-2.5-flash" /></div>
         <div class="field"><label>YTDLP_COOKIES_BROWSER</label><input id="set-cookies" type="text" placeholder="edge or chrome" /></div>
         <div class="field"><label>CF_ACCOUNT_ID</label><input id="set-cf-id" type="text" placeholder="Cloudflare Account ID" /></div>
         <div class="field"><label>CF_API_TOKEN</label><input id="set-cf-token" type="password" placeholder="Cloudflare Token" /></div>
         <div class="field"><label>GOOGLE_CLIENT_ID</label><input id="set-g-id" type="text" placeholder="Optional override" /></div>
         <div class="field"><label>GOOGLE_CLIENT_SECRET</label><input id="set-g-sec" type="password" placeholder="Optional override" /></div>
-        <div class="field full"><label>GOOGLE_REFRESH_TOKEN</label><input id="set-g-ref" type="password" placeholder="Optional override" /></div>
+        <div class="field"><label>GOOGLE_REFRESH_TOKEN</label><input id="set-g-ref" type="password" placeholder="Drive + upload profile" /></div>
+        <div class="field"><label>GOOGLE_STUDIO_REFRESH_TOKEN</label><input id="set-g-studio-ref" type="password" placeholder="Set by Studio authorization" /></div>
         <div class="field full">
           <div class="panel-bar">
             <label>🤖 AI Agent MCP Server Config (Antigravity / Claude Code / Codex)</label>
@@ -946,7 +1013,7 @@
         </div>
       </div>
       <div class="modal-foot">
-        <button class="btn blue" onclick="runAction('oauth')">🔑 Upgrade / Re-Authorize Studio OAuth</button>
+        <button class="btn blue" onclick="runAction('oauth')">🔑 Authorize Studio + Analytics</button>
         <button class="btn" onclick="runAction('analyze_style')">🎨 Analyze STYLE refrence/</button>
         <button class="btn primary" onclick="saveSettings()">Save Keys</button>
       </div>
@@ -954,6 +1021,6 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="/static/app.js?v=7"></script>
+  <script src="/static/app.js?v=9"></script>
 </body>
 </html>

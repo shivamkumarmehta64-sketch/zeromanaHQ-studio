@@ -78,9 +78,17 @@ def get_ffmpeg_exe() -> str:
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
+_NVENC_CACHE: dict[str, bool] = {}
+
+
 def supports_nvenc(ffmpeg_exe: str) -> bool:
-    """Return True if h264_nvenc hardware encoding is available and working on this machine."""
+    """Return True if h264_nvenc hardware encoding is available and working on this machine (cached)."""
+    if ffmpeg_exe in _NVENC_CACHE:
+        return _NVENC_CACHE[ffmpeg_exe]
     try:
+        kwargs: dict[str, Any] = {"capture_output": True, "timeout": 10}
+        if os.name == "nt":
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         res = subprocess.run(
             [
                 ffmpeg_exe,
@@ -95,12 +103,13 @@ def supports_nvenc(ffmpeg_exe: str) -> bool:
                 "null",
                 "-",
             ],
-            capture_output=True,
-            timeout=10,
+            **kwargs,
         )
-        return res.returncode == 0
+        ok = res.returncode == 0
     except (OSError, subprocess.SubprocessError):
-        return False
+        ok = False
+    _NVENC_CACHE[ffmpeg_exe] = ok
+    return ok
 
 
 def escape_ffmpeg_filter_path(path: Path) -> str:
@@ -181,11 +190,16 @@ def call_gemini_script(topic: str, style: str, api_key: str) -> dict[str, Any] |
 
 
 def build_fallback_package(topic: str, style: str) -> dict[str, Any]:
-    """Deterministic 55-60s Hindi motivation fallback when GEMINI_API_KEY is absent."""
+    """Deterministic 50-58s viral story package (Hindi + EN+JP) when cloud LLMs are unavailable."""
     segments = [
         {
             "start_sec": 0.0,
             "end_sec": 14.0,
+            "voice_jp": "限界を超えろ！",
+            "voice_en": (
+                f"Everyone laughed when {topic} began with zero magic and zero talent. "
+                "While the world chased easy shortcuts, he stood alone in the rain and refused to bow down."
+            ),
             "voice_hindi": (
                 f"सबने कहा था कि {topic} तुम्हारे बस की बात नहीं है, लेकिन उन्होंने एक चीज़ नहीं देखी। "
                 "जब दुनिया के पास बड़े-बड़े वरदान और ताकत थी, तब उसके पास कुछ भी नहीं था—सिवाय एक अटूट ज़िद के।"
@@ -199,6 +213,11 @@ def build_fallback_package(topic: str, style: str) -> dict[str, Any]:
         {
             "start_sec": 14.0,
             "end_sec": 29.0,
+            "voice_jp": "諦めるな！",
+            "voice_en": (
+                "Every time he fell, they mocked his dream. Every wound was supposed to break him, "
+                "yet he stood back up stronger, turning every doubt into pure anti-magic fuel."
+            ),
             "voice_hindi": (
                 "हर बार जब वो गिरा, लोगों ने मज़ाक उड़ाया। हर बार जब चोट लगी, किस्मत ने दरवाज़ा बंद किया। "
                 "लेकिन उसने एक बार भी शिकायत नहीं की—वो हर हार के बाद पहले से ज़्यादा खतरनाक होकर खड़ा हुआ।"
@@ -212,6 +231,11 @@ def build_fallback_package(topic: str, style: str) -> dict[str, Any]:
         {
             "start_sec": 29.0,
             "end_sec": 44.0,
+            "voice_jp": "ここからが本番だ。",
+            "voice_en": (
+                "True power is born when there is no path left and you still take the next step. "
+                "Talent only gives you a head start, but relentless obsession makes you unstoppable."
+            ),
             "voice_hindi": (
                 "असली ताकत तब पैदा होती है जब कोई रास्ता नहीं बचता और फिर भी तुम कदम आगे बढ़ाते हो। "
                 "टैलेंट तुम्हें सिर्फ शुरुआत दे सकता है, लेकिन कभी हार न मानने वाला पागलपन तुम्हें अजेय बनाता है।"
@@ -225,6 +249,11 @@ def build_fallback_package(topic: str, style: str) -> dict[str, Any]:
         {
             "start_sec": 44.0,
             "end_sec": 58.0,
+            "voice_jp": "覚悟を決めろ！",
+            "voice_en": (
+                "Endure today's pain in silence, because tomorrow that same pain becomes your greatest weapon. "
+                "Let your results shatter the noise, surpass your limits, and never give up."
+            ),
             "voice_hindi": (
                 "आज का दर्द चुपचाप सह लो, क्योंकि कल यही दर्द तुम्हारी सबसे बड़ी तलवार बनेगा। "
                 "दुनिया को शोर से नहीं, अपने नतीजों से जवाब दो—और यही वजह है कि"
@@ -236,34 +265,52 @@ def build_fallback_package(topic: str, style: str) -> dict[str, Any]:
             ),
         },
     ]
+    low_t = (topic or "").lower()
+    if "black clover" in low_t or "asta" in low_t or "yami" in low_t:
+        title_str = f"{topic[:46]} 🔥 #Shorts"[:70]
+        hashtags = "#blackclover #asta #blackcloveredit #anime #animeedit #amv #shorts #youtubeshorts #viral #manga"
+        tags = ["black clover", "asta", "black clover edit", "asta anti magic", "anime edit", "amv", "shorts", "viral", "manga"]
+        pin_str = "Drop 'NEVER GIVE UP' if Asta's anti-magic awakening gave you chills! ⚔️🔥"
+    else:
+        title_str = f"{topic[:46]} 🔥 #Shorts"[:70]
+        hashtags = "#anime #animeedit #amv #animemotivation #shorts #youtubeshorts #viral #manga #zeromanahq"
+        tags = ["anime", "anime edit", "amv", "anime motivation", "shorts", "youtubeshorts", "viral", "zeromanaHQ"]
+        pin_str = "Which anime moment hit you the hardest? Comment below! 🔥"
+
     return {
-        "title": f"{topic[:46]} | Never Give Up #Shorts",
-        "description": (
-            f"{topic} — ZeroManaHQ Cloud Studio ({style}).\n\n"
-            "#shorts #anime #motivation #hindimotivation #nevergiveup #zeromanaHQ"
-        ),
-        "tags": [
-            "shorts",
-            "anime motivation",
-            "hindi motivation",
-            "never give up",
-            "anime shorts",
-            "dark anime motivation",
-            "zeromanaHQ",
-        ],
-        "pinned_comment": "क्या आप भी अपने सबसे मुश्किल दौर में हार न मानने के लिए तैयार हैं? कमेंट में लिखो: NEVER GIVE UP!",
+        "title": title_str,
+        "description": f"{topic} — High-impact anime edit & story breakdown by ZeroManaHQ ({style}).\n\n{hashtags}",
+        "tags": tags,
+        "pinned_comment": pin_str,
         "segments": segments,
-        "source": "hermes_hindi_template",
+        "source": "hermes_viral_template",
     }
 
 
 def generate_script(topic: str, style: str) -> dict[str, Any]:
-    """Step 1: Generate 55-60s Hindi script package via Gemini or fallback."""
+    """Step 1: Generate script package via Gemini -> Cloudflare -> Hugging Face -> viral template."""
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if api_key:
         result = call_gemini_script(topic, style, api_key)
         if result:
             return result
+    try:
+        from cloud_llm import call_cloud_json
+
+        parsed, provider = call_cloud_json(
+            f"Create a 4-segment viral anime Short script JSON for topic '{topic}' ({style}). "
+            "Include keys: title (<=65 chars with #Shorts), description (with 8 anime hashtags), "
+            "tags (list of 10 strings), pinned_comment, segments (4 items with start_sec, end_sec, "
+            "voice_hindi, voice_en, voice_jp, screen_text, image_prompt).",
+            temperature=0.75,
+            timeout=20,
+        )
+        if parsed and isinstance(parsed.get("segments"), list) and len(parsed["segments"]) >= 4:
+            parsed["segments"] = parsed["segments"][:4]
+            parsed["source"] = provider
+            return parsed
+    except Exception:
+        pass
     return build_fallback_package(topic, style)
 
 
@@ -388,7 +435,12 @@ async def _synthesize_segment_tts(
     out_mp3: Path,
 ) -> list[dict[str, Any]]:
     """Synthesize a single segment with edge-tts (with retry + gTTS cloud fallback) and collect WordBoundary events."""
-    voices_to_try = [voice] if voice == "hi-IN-SwaraNeural" else [voice, "hi-IN-SwaraNeural"]
+    if voice.startswith("ja-JP"):
+        voices_to_try = [voice, "ja-JP-NanamiNeural"] if voice != "ja-JP-NanamiNeural" else [voice]
+    elif voice.startswith("en-"):
+        voices_to_try = [voice, "en-US-GuyNeural"] if voice != "en-US-GuyNeural" else [voice]
+    else:
+        voices_to_try = [voice] if voice == "hi-IN-SwaraNeural" else [voice, "hi-IN-SwaraNeural"]
     for v_try in voices_to_try:
         for attempt in range(2):
             try:
@@ -585,6 +637,112 @@ def generate_hindi_voice_and_ass(
         font_scale=font_scale,
     )
     print(f"[Hermes][Step 3] Synthesized Hindi TTS ({voice}, {DEFAULT_RATE}, {DEFAULT_PITCH}) -> {total_duration:.2f}s")
+    return voice_path, ass_path, timed_segments, total_duration
+
+
+def generate_en_jp_voice_and_ass(
+    segments: list[dict[str, Any]],
+    work_dir: Path,
+    ffmpeg_exe: str,
+    caption_style: str = "crimson-impact",
+    caption_position: str = "auto",
+    play_res_x: int = 1080,
+    play_res_y: int = 1920,
+    font_scale: float = 1.0,
+) -> tuple[Path, Path, list[dict[str, Any]], float]:
+    """Synthesize original English + Japanese anime-mix TTS (removing Hindi) and build .ass captions."""
+    jp_hooks = ["限界を超えろ！", "諦めるな！", "ここからが本番だ。", "覚悟を決めろ！"]
+    seg_mp3s: list[Path] = []
+    timed_segments: list[dict[str, Any]] = []
+    cues: list[dict[str, Any]] = []
+    cursor = 0.0
+
+    for idx, seg in enumerate(segments[:12], start=1):
+        seg_mp3 = work_dir / f"voice_enjp_{idx}.mp3"
+        en_text = str(seg.get("voice_en") or seg.get("caption_en") or seg.get("screen_text") or "").strip()
+        jp_text = str(seg.get("voice_jp") or "").strip()
+        if not jp_text and idx in (1, len(segments[:12])):
+            jp_text = jp_hooks[(idx - 1) % len(jp_hooks)]
+
+        parts: list[Path] = []
+        word_events: list[dict[str, Any]] = []
+        jp_dur = 0.0
+        if jp_text:
+            jp_mp3 = work_dir / f"voice_jp_part_{idx}.mp3"
+            asyncio.run(_synthesize_segment_tts(text=jp_text, voice="ja-JP-KeitaNeural", rate="+6%", pitch="+0Hz", out_mp3=jp_mp3))
+            jp_dur = get_audio_duration(jp_mp3)
+            parts.append(jp_mp3)
+        if en_text:
+            en_mp3 = work_dir / f"voice_en_part_{idx}.mp3"
+            ev = asyncio.run(_synthesize_segment_tts(text=en_text, voice="en-US-AndrewNeural", rate="+8%", pitch="+0Hz", out_mp3=en_mp3))
+            word_events.extend(ev)
+            parts.append(en_mp3)
+
+        if len(parts) == 1:
+            shutil.copy2(parts[0], seg_mp3)
+            seg_dur = get_audio_duration(seg_mp3)
+        elif len(parts) > 1:
+            part_list = work_dir / f"enjp_parts_{idx}.txt"
+            part_list.write_text("\n".join(f"file '{p.resolve().as_posix()}'" for p in parts), encoding="utf-8")
+            subprocess.run(
+                [ffmpeg_exe, "-y", "-f", "concat", "-safe", "0", "-i", str(part_list), "-c:a", "libmp3lame", "-b:a", "192k", str(seg_mp3)],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            seg_dur = get_audio_duration(seg_mp3)
+        else:
+            seg_dur = max(1.0, float(seg.get("duration_sec") or 2.4))
+            _write_silence_mp3(seg_mp3, seg_dur, ffmpeg_exe)
+
+        seg_start = cursor
+        seg_end = cursor + seg_dur
+        cursor = seg_end
+        seg_mp3s.append(seg_mp3)
+        timed_segments.append({
+            **seg,
+            "actual_start_sec": round(seg_start, 3),
+            "actual_end_sec": round(seg_end, 3),
+            "duration_sec": round(float(seg.get("duration_sec") or seg_dur), 3) if seg.get("lock_duration") else round(seg_dur, 3),
+            "word_count": len(word_events),
+        })
+        if jp_text and jp_dur > 0.1:
+            cues.append({"start": seg_start, "end": seg_start + jp_dur, "text": jp_text})
+        en_start = seg_start + jp_dur
+        if word_events:
+            # Group WordBoundary events into punchy 2-word kinetic chunks synced to exact speech audio
+            for wi in range(0, len(word_events), 2):
+                chunk = word_events[wi : wi + 2]
+                c_start = en_start + float(chunk[0]["start"])
+                c_end = min(seg_end, en_start + float(chunk[-1]["end"]) + 0.08)
+                c_txt = " ".join(str(w["text"]).strip() for w in chunk).strip()
+                if c_txt and c_end > c_start:
+                    cues.append({"start": c_start, "end": c_end, "text": c_txt.upper()})
+        else:
+            fallback_txt = en_text or seg.get("screen_text") or ""
+            if fallback_txt and seg_end > en_start:
+                cues.extend(split_segment_words_to_cues(fallback_txt, en_start, seg_end))
+
+    voice_path = work_dir / "voice_en_jp.mp3"
+    concat_list = work_dir / "voice_enjp_concat.txt"
+    concat_list.write_text("\n".join(f"file '{p.resolve().as_posix()}'" for p in seg_mp3s), encoding="utf-8")
+    subprocess.run(
+        [ffmpeg_exe, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list), "-c:a", "libmp3lame", "-b:a", "192k", str(voice_path)],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    total_duration = get_audio_duration(voice_path)
+    ass_path = work_dir / "captions_enjp.ass"
+    write_ass_subtitles(
+        cues,
+        ass_path,
+        caption_style=caption_style,
+        caption_position=caption_position,
+        play_res_x=play_res_x,
+        play_res_y=play_res_y,
+        font_scale=font_scale,
+    )
     return voice_path, ass_path, timed_segments, total_duration
 
 

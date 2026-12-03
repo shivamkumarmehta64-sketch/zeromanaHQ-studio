@@ -40,7 +40,7 @@ def _auth_required_payload(feature: str) -> dict[str, Any]:
         "scope_status": scopes,
         "error": (
             f"{feature} requires YouTube Studio permissions (youtube.force-ssl & yt-analytics.readonly). "
-            "Open Settings and click 'Upgrade / Re-Authorize Studio OAuth'."
+            "Open Settings and click 'Authorize Studio + Analytics'."
         ),
     }
 

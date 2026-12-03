@@ -781,8 +781,51 @@ def ensure_default_bgm(ffmpeg_exe: str) -> Path:
     return auto_bgm
 
 
-def resolve_bgm_path(bgm_choice: str, ffmpeg_exe: str) -> Path | None:
-    """Resolve user BGM choice ('none', 'auto', or filename) to an audio Path."""
+def detect_emotion_from_text(text: str) -> str:
+    """Classify video/topic emotion into a BGM mood profile."""
+    low = (text or "").lower()
+    if any(k in low for k in ("rage", "devil", "demon", "berserk", "awakening", "anti-magic", "phonk", "slay", "destroy")):
+        return "rage-phonk"
+    if any(k in low for k in ("never give up", "surpass", "limit", "epic", "victory", "rise", "champion", "power", "aura")):
+        return "epic-awakening"
+    if any(k in low for k in ("sad", "pain", "alone", "lost", "sacrifice", "cry", "broken", "tragic")):
+        return "sad-emotional"
+    return "dark-aura"
+
+
+def ensure_emotion_bgm(emotion: str, ffmpeg_exe: str) -> Path:
+    """Generate or return a custom, 100% copyright-free procedural BGM track tuned to the video's emotion."""
+    BGM_DIR.mkdir(parents=True, exist_ok=True)
+    profiles = {
+        "rage-phonk": ("bgm_rage_phonk.mp3", "sine=frequency=46:duration=30,volume=0.40", "sine=frequency=92:duration=30,volume=0.22", "tremolo=f=4.5:d=0.65,lowpass=f=320"),
+        "epic-awakening": ("bgm_epic_awakening.mp3", "sine=frequency=65:duration=30,volume=0.35", "sine=frequency=130:duration=30,volume=0.20", "tremolo=f=2.5:d=0.45,lowpass=f=380"),
+        "sad-emotional": ("bgm_sad_emotional.mp3", "sine=frequency=52:duration=30,volume=0.30", "sine=frequency=156:duration=30,volume=0.14", "lowpass=f=210,aecho=0.85:0.9:90:0.45"),
+        "dark-aura": ("bgm_dark_aura.mp3", "sine=frequency=55:duration=30,volume=0.35", "sine=frequency=110:duration=30,volume=0.18", "lowpass=f=240,aecho=0.8:0.88:60:0.4"),
+    }
+    fname, f1, f2, fx = profiles.get(emotion, profiles["dark-aura"])
+    out_mp3 = BGM_DIR / fname
+    if out_mp3.exists() and out_mp3.stat().st_size > 10_000:
+        return out_mp3
+    cmd = [
+        ffmpeg_exe,
+        "-y",
+        "-f", "lavfi", "-i", f1,
+        "-f", "lavfi", "-i", f2,
+        "-filter_complex",
+        f"[0:a][1:a]amix=inputs=2,{fx},afade=t=in:d=1.2,afade=t=out:st=28.5:d=1.5[a]",
+        "-map", "[a]",
+        "-c:a", "libmp3lame", "-b:a", "192k",
+        str(out_mp3),
+    ]
+    kwargs: dict[str, Any] = {"check": True, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    subprocess.run(cmd, **kwargs)
+    return out_mp3
+
+
+def resolve_bgm_path(bgm_choice: str, ffmpeg_exe: str, emotion: str = "") -> Path | None:
+    """Resolve user BGM choice ('none', 'auto', or filename) to an emotion-matched audio Path."""
     choice = (bgm_choice or "auto").strip()
     if choice.lower() == "none":
         return None
@@ -790,6 +833,8 @@ def resolve_bgm_path(bgm_choice: str, ffmpeg_exe: str) -> Path | None:
         for item in list_bgm_tracks():
             if item["name"] == choice or item["path"] == choice:
                 return Path(item["path"])
+    if emotion:
+        return ensure_emotion_bgm(emotion, ffmpeg_exe)
     tracks = list_bgm_tracks()
     if tracks:
         return Path(tracks[0]["path"])
@@ -925,17 +970,32 @@ def transcribe_english_ass(
     with av.open(str(source_video)) as container:
         dur = float(container.duration) / av.time_base if container.duration else 30.0
 
-    # Try GPU first; fall back to CPU int8 if CUDA runtime DLLs (e.g. cublas64_12.dll) are absent
+    # 8 GB RAM guardrail: downshift to 'tiny' when free RAM is tight (<1.8 GB) and cap worker threads
+    model_size = "base"
     try:
-        model = WhisperModel("base", device="auto", compute_type="int8")
-        segments_iter, _ = model.transcribe(str(source_video), beam_size=1, word_timestamps=True)
-        raw_segments = list(segments_iter)
-    except RuntimeError:
-        model = WhisperModel("base", device="cpu", compute_type="int8")
-        segments_iter, _ = model.transcribe(str(source_video), beam_size=1, word_timestamps=True)
-        raw_segments = list(segments_iter)
-    del model
-    gc.collect()
+        from job_manager import _get_memory_stats
+
+        mem = _get_memory_stats()
+        if 0 < float(mem.get("ram_free_gb", 8.0)) < 1.8:
+            model_size = "tiny"
+    except Exception:
+        pass
+
+    model = None
+    try:
+        # Try GPU first; fall back to CPU int8 if CUDA runtime DLLs (e.g. cublas64_12.dll) are absent
+        try:
+            model = WhisperModel(model_size, device="auto", compute_type="int8", cpu_threads=4, num_workers=1)
+            segments_iter, _ = model.transcribe(str(source_video), beam_size=1, word_timestamps=True)
+            raw_segments = list(segments_iter)
+        except RuntimeError:
+            model = WhisperModel(model_size, device="cpu", compute_type="int8", cpu_threads=4, num_workers=1)
+            segments_iter, _ = model.transcribe(str(source_video), beam_size=1, word_timestamps=True)
+            raw_segments = list(segments_iter)
+    finally:
+        if model is not None:
+            del model
+        gc.collect()
 
     timed: list[dict[str, Any]] = []
     cues: list[dict[str, Any]] = []

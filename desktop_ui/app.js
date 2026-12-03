@@ -48,10 +48,10 @@ const STATE = {
 };
 
 const TITLES = {
-  dashboard: "Channel dashboard",
-  editor: "Create & edit video",
-  content: "Channel & studio content",
-  trends: "Anime trends & hooks",
+  dashboard: "Studio overview",
+  editor: "Create studio",
+  content: "Publish & manage",
+  trends: "Research & discovery",
 };
 
 function escHtml(val) {
@@ -94,7 +94,19 @@ async function api(url, opts = {}) {
 function switchView(name) {
   document.querySelectorAll(".nav-btn[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
-  document.getElementById("page-title").textContent = TITLES[name] || "ZeroManaHQ Studio";
+  const pt = document.getElementById("page-title");
+  if (pt) pt.textContent = TITLES[name] || "ZeroManaHQ Studio";
+  STATE.loadedViews = STATE.loadedViews || {};
+  if ((name === "dashboard" || name === "content") && !STATE.loadedViews.channel) {
+    STATE.loadedViews.channel = true;
+    loadChannel(false);
+    loadGrowthCoach(false);
+    loadStudioAnalytics(false);
+  }
+  if (name === "trends" && !STATE.loadedViews.trends) {
+    STATE.loadedViews.trends = true;
+    loadTrends(false);
+  }
 }
 
 function switchToolTab(name) {
@@ -380,6 +392,29 @@ function pickMediaFromBin(pathStr) {
   sel.value = pathStr;
   onSourcePick();
   toast("Loaded media into stage");
+}
+
+async function openNativeMediaPicker() {
+  if (window.pywebview?.api?.pick_media_file) {
+    try {
+      const res = await window.pywebview.api.pick_media_file();
+      if (res?.ok) {
+        await refreshBootstrap();
+        if (/\.(mp3|wav|m4a|ogg)$/i.test(res.name)) {
+          document.getElementById("ed-bgm").value = res.name;
+          loadBgmAnalysis();
+        } else {
+          pickMediaFromBin(res.path);
+        }
+        toast(`Imported ${res.name}`);
+      } else if (res?.detail) {
+        toast(res.detail);
+      }
+      return;
+    } catch (_) {}
+  }
+  const inp = document.getElementById("media-file-input");
+  if (inp) inp.click();
 }
 
 function importLocalMedia(file) {
@@ -1510,6 +1545,7 @@ function startJobPolling() {
   const topTxt = document.getElementById("top-job-text");
   const topBar = document.getElementById("top-job-bar");
   const poll = async () => {
+    if (document.hidden) return;
     try {
       const job = await api("/api/job");
       if (job.system) renderHardwareStrip(job.system, STATE.bootstrap?.cache);
@@ -2175,12 +2211,14 @@ async function saveSettings() {
     body: JSON.stringify({
       GEMINI_API_KEY: document.getElementById("set-gemini").value,
       GEMINI_MODEL: document.getElementById("set-model").value,
+      HF_TOKEN: document.getElementById("set-hf-token")?.value || "",
       YTDLP_COOKIES_BROWSER: document.getElementById("set-cookies").value,
       CF_ACCOUNT_ID: document.getElementById("set-cf-id").value,
       CF_API_TOKEN: document.getElementById("set-cf-token").value,
       GOOGLE_CLIENT_ID: document.getElementById("set-g-id").value,
       GOOGLE_CLIENT_SECRET: document.getElementById("set-g-sec").value,
       GOOGLE_REFRESH_TOKEN: document.getElementById("set-g-ref").value,
+      GOOGLE_STUDIO_REFRESH_TOKEN: document.getElementById("set-g-studio-ref").value,
     }),
   });
   renderEnvPills(res.env);
@@ -2196,6 +2234,9 @@ async function runAction(action) {
 }
 
 async function openExportFolder() {
+  if (window.pywebview?.api?.open_export_folder) {
+    try { await window.pywebview.api.open_export_folder(); return; } catch (_) {}
+  }
   await api("/api/action", { method: "POST", body: JSON.stringify({ action: "open_folder" }) });
 }
 
@@ -2232,6 +2273,15 @@ document.addEventListener("keydown", (e) => {
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
     e.preventDefault();
     saveTimeline();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
+    e.preventDefault();
+    openNativeMediaPicker();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "e") {
+    e.preventDefault();
+    runRender();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    toggleCopilotDrawer();
   } else if (e.code === "Space") {
     e.preventDefault();
     togglePlay();
@@ -2250,10 +2300,137 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// Safe Sandboxed AI Copilot Chat (Cloud Brain + Local RTX 3050 Hands)
+// ---------------------------------------------------------------------------
+STATE.copilotChatHistory = [];
+
+function toggleCopilotDrawer() {
+  const el = document.getElementById("copilot-drawer");
+  if (!el) return;
+  el.classList.toggle("open");
+  if (el.classList.contains("open")) {
+    document.getElementById("copilot-input")?.focus();
+  }
+}
+
+function _appendCopilotMsg(role, html) {
+  const box = document.getElementById("copilot-messages");
+  if (!box) return null;
+  const wrap = document.createElement("div");
+  wrap.className = `copilot-msg ${role}`;
+  wrap.innerHTML = html;
+  box.appendChild(wrap);
+  box.scrollTop = box.scrollHeight;
+  return wrap;
+}
+
+function _applyCopilotUiActions(actions) {
+  for (const act of actions || []) {
+    if (act.type !== "set_editor_state") continue;
+    const a = act.args || {};
+    if (a.aspect_ratio && document.getElementById("ed-aspect")) {
+      document.getElementById("ed-aspect").value = a.aspect_ratio;
+      onAspectChange();
+    }
+    if (a.mode && document.getElementById("ed-mode")) {
+      document.getElementById("ed-mode").value = a.mode;
+      onModeChange();
+    }
+    if (a.audio_mode && document.getElementById("ed-audio-mode")) {
+      document.getElementById("ed-audio-mode").value = a.audio_mode;
+      onConfigChange();
+    }
+    if (a.topic && document.getElementById("ed-topic")) {
+      document.getElementById("ed-topic").value = a.topic;
+      onConfigChange();
+    }
+    if (a.filter_preset) {
+      STATE.filterPreset = a.filter_preset;
+      renderPresetControls();
+    }
+    if (a.caption_style) {
+      STATE.captionStyle = a.caption_style;
+      renderPresetControls();
+    }
+  }
+}
+
+async function sendCopilotMessage(presetText) {
+  const inp = document.getElementById("copilot-input");
+  const text = (presetText || inp?.value || "").trim();
+  if (!text) return;
+  if (!presetText && inp) inp.value = "";
+
+  _appendCopilotMsg("user", `<div class="copilot-bubble">${escHtml(text)}</div>`);
+  STATE.copilotChatHistory.push({ role: "user", text });
+
+  const thinkingEl = _appendCopilotMsg("bot", `<div class="copilot-bubble">Thinking...</div>`);
+  try {
+    const res = await api("/api/copilot/chat", {
+      method: "POST",
+      body: JSON.stringify({
+        message: text,
+        history: STATE.copilotChatHistory.slice(-6),
+        editor_context: {
+          aspect_ratio: document.getElementById("ed-aspect")?.value || "9:16",
+          mode: document.getElementById("ed-mode")?.value || "remix-transform",
+          topic: document.getElementById("ed-topic")?.value || "",
+          source: document.getElementById("ed-source")?.value || "",
+          clips: STATE.segments?.length || 0,
+        },
+      }),
+    });
+    if (thinkingEl) thinkingEl.remove();
+
+    _applyCopilotUiActions(res.ui_actions);
+
+    let html = `<div class="copilot-bubble">${escHtml(res.reply || "Done.")}<div class="muted" style="font-size:10px;margin-top:4px">${escHtml(res.brain || "")}</div></div>`;
+    for (const tr of res.tool_results || []) {
+      const summary = tr.result?.data ? JSON.stringify(tr.result.data).slice(0, 220) : JSON.stringify(tr.result || {}).slice(0, 220);
+      html += `<div class="copilot-tool-card"><strong>✓ ${escHtml(tr.label || tr.tool)}</strong><div style="margin-top:2px;word-break:break-word">${escHtml(summary)}</div></div>`;
+    }
+    for (const pc of res.pending_confirmations || []) {
+      const payloadJson = escHtml(JSON.stringify({ tool: pc.tool, args: pc.args || {} }));
+      html += `
+        <div class="copilot-confirm-card">
+          <div><strong>⚠ Confirm: ${escHtml(pc.label || pc.tool)}</strong></div>
+          <div class="muted" style="margin-top:2px">${escHtml(pc.warning || "")}</div>
+          <div class="copilot-confirm-actions">
+            <button class="btn primary sm" onclick='confirmCopilotAction(this, ${payloadJson})'>Confirm &amp; Run</button>
+            <button class="btn sm" onclick="this.closest('.copilot-confirm-card').innerHTML='<span class=muted>Cancelled by user.</span>'">Cancel</button>
+          </div>
+        </div>`;
+    }
+    _appendCopilotMsg("bot", html);
+    STATE.copilotChatHistory.push({ role: "assistant", text: res.reply || "" });
+  } catch (err) {
+    if (thinkingEl) thinkingEl.remove();
+    _appendCopilotMsg("bot", `<div class="copilot-bubble">Error: ${escHtml(err.message)}</div>`);
+  }
+}
+
+async function confirmCopilotAction(btn, payload) {
+  const card = btn.closest(".copilot-confirm-card");
+  if (card) card.innerHTML = `<span class="muted">Running ${escHtml(payload.tool)}...</span>`;
+  try {
+    const res = await api("/api/copilot/execute", {
+      method: "POST",
+      body: JSON.stringify({ tool: payload.tool, args: payload.args || {}, confirmed: true }),
+    });
+    if (res.queued_job_id || payload.tool === "render_video" || payload.tool === "auto_captions") {
+      startJobPolling();
+    }
+    if (payload.tool === "clean_cache") {
+      await refreshBootstrap();
+    }
+    if (card) card.innerHTML = `<strong>✓ Executed ${escHtml(payload.tool)}</strong>`;
+    toast(`Copilot ran ${payload.tool}`);
+  } catch (err) {
+    if (card) card.innerHTML = `<span style="color:var(--red)">Failed: ${escHtml(err.message)}</span>`;
+  }
+}
+
 renderPresetControls();
 selectClip(0, false);
 refreshBootstrap();
-loadChannel(false);
-loadGrowthCoach(false);
-loadStudioAnalytics(false);
-loadTrends(false);

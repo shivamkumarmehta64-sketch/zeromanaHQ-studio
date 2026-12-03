@@ -1,16 +1,23 @@
 {
-  "source": "builtin-dark-anime-preset",
-  "avg_cut_duration": 2.4,
-  "min_cut_duration": 1.4,
-  "max_cut_duration": 3.5,
-  "contrast": 1.08,
-  "saturation": 1.14,
+  "source": "analyzed-style-references",
+  "avg_cut_duration": 2.26,
+  "min_cut_duration": 1.47,
+  "max_cut_duration": 3.05,
+  "contrast": 1.04,
+  "saturation": 0.95,
   "brightness": 0.015,
   "zoom_punch_min": 0.9,
   "zoom_punch_max": 0.96,
   "transition": "fade",
   "transition_duration": 0.14,
   "caption_primary_color": "&H002828FF",
-  "reference_count": 0,
-  "updated_at": "2026-12-02T15:40:37.001386+00:00"
+  "reference_count": 5,
+  "reference_files": [
+    "ref_DetM2SHhQjg.mp4",
+    "ref_DeywsonxCE0.mp4",
+    "ref_DfKiRp6N4jb.mp4",
+    "ref_DftaBloASn_.mp4",
+    "ref_DfvIIzTzDpb.mp4"
+  ],
+  "updated_at": "2026-12-03T02:53:42.867420+00:00"
 }

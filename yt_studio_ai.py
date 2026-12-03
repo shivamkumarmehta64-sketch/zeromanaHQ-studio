@@ -22,6 +22,7 @@ import requests
 from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 
 from app_paths import REPO_ROOT, resolve_style_asset
+from cloud_llm import call_cloud_json
 from google_auth import load_dotenv_file
 from hermes_agent import CACHE_DIR, CF_IMAGE_MODEL, OUTPUT_DIR, get_ffmpeg_exe, slugify
 from media_pipeline import get_impact_font_path
@@ -31,36 +32,11 @@ COACH_CACHE_PATH = CACHE_DIR / "growth_coach.json"
 
 
 def _call_gemini_json(prompt: str, timeout: int = 25) -> dict[str, Any] | None:
-    """Call Gemini REST API with safe model fallback and strict JSON parsing."""
-    load_dotenv_file(REPO_ROOT / ".env")
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not api_key:
-        return None
-    primary = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-    models = [primary]
-    for fb in ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"):
-        if fb not in models:
-            models.append(fb)
-
-    payload = json.dumps({
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.75},
-    }).encode("utf-8")
-
-    for model in models:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-        req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                raw = json.loads(resp.read().decode("utf-8"))
-                txt = raw["candidates"][0]["content"]["parts"][0]["text"]
-                parsed = json.loads(txt)
-                if isinstance(parsed, dict):
-                    parsed["_model"] = model
-                    return parsed
-        except (urllib.error.URLError, TimeoutError, OSError, KeyError, json.JSONDecodeError):
-            continue
-    return None
+    """Call multi-cloud LLM JSON router (Gemini -> Cloudflare Workers AI -> Hugging Face)."""
+    parsed, provider = call_cloud_json(prompt, temperature=0.75, timeout=timeout)
+    if parsed is not None:
+        parsed["_model"] = provider
+    return parsed
 
 
 def generate_seo_pack(
@@ -94,29 +70,40 @@ def generate_seo_pack(
         ai["source"] = f"gemini:{ai.get('_model', 'flash')}"
         return ai
 
-    clean_topic = (topic or "Black Clover Asta Hidden Power").strip()
+    clean_topic = (topic or "Black Clover Asta Anti-Magic").strip()
+    low_t = clean_topic.lower()
     short_tag = "" if is_long else " #Shorts"
+    if "black clover" in low_t or "asta" in low_t or "yami" in low_t:
+        hashtags = "#blackclover #asta #blackcloveredit #anime #animeedit #amv #shorts #youtubeshorts #viral #manga"
+        extra_tags = ["black clover", "asta", "black clover edit", "asta anti magic", "black clover shorts", "yami sukehiro"]
+    elif "solo leveling" in low_t or "jinwoo" in low_t:
+        hashtags = "#sololeveling #sungjinwoo #anime #animeedit #arise #shorts #youtubeshorts #viral #manga"
+        extra_tags = ["solo leveling", "sung jinwoo", "arise", "solo leveling edit"]
+    elif "jjk" in low_t or "sukuna" in low_t or "gojo" in low_t:
+        hashtags = "#jujutsukaisen #jjk #sukuna #gojo #anime #animeedit #shorts #youtubeshorts #viral"
+        extra_tags = ["jujutsu kaisen", "sukuna", "gojo satoru", "jjk edit"]
+    else:
+        hashtags = "#anime #animeedit #amv #animemotivation #shorts #youtubeshorts #viral #manga #zeromanahq"
+        extra_tags = ["anime edit", "anime amv", "anime motivation", "viral anime shorts"]
+
     titles = [
-        {"text": f"99% Missed This {clean_topic[:36]}{short_tag}"[:70], "angle": "Curiosity", "ctr_score": 91},
-        {"text": f"Why {clean_topic[:42]} Changed Everything{short_tag}"[:70], "angle": "Emotional", "ctr_score": 88},
-        {"text": f"The Dark Truth Behind {clean_topic[:36]}{short_tag}"[:70], "angle": "Contrarian", "ctr_score": 86},
+        {"text": f"{clean_topic[:44]} 🔥{short_tag}"[:70], "angle": "Emotional", "ctr_score": 92},
+        {"text": f"When Everyone Doubted {clean_topic[:34]}... ⚔️{short_tag}"[:70], "angle": "Curiosity", "ctr_score": 90},
+        {"text": f"99% Missed This {clean_topic[:36]}{short_tag}"[:70], "angle": "Contrarian", "ctr_score": 88},
     ]
     hooks = [
-        f"WAIT — nobody noticed what actually happened in {clean_topic[:28]}...",
-        "Stop scrolling! You saw this fight completely wrong.",
-        "Zero mana, zero talent — and yet he broke every rule.",
+        f"Zero talent, zero mana — and yet {clean_topic[:28]} broke every limit.",
+        "Stop scrolling! This is the exact moment everything changed.",
+        "Everyone laughed until the anti-magic awakened.",
     ]
     desc_lines = [
-        f"{clean_topic} — Explained in Hindi by ZeroManaHQ.",
+        f"{clean_topic} — High-impact anime edit & story breakdown by ZeroManaHQ.",
         "",
-        "Watch till the end for the hidden twist!",
+        "Watch till the end for the climax drop!",
     ]
     if related_video_url.strip():
         desc_lines.extend(["", f"Full Breakdown Video: {related_video_url.strip()}"])
-    desc_lines.extend([
-        "",
-        "#anime #blackclover #jjk #hindianime #animemotivation #shorts #zeromanahq",
-    ])
+    desc_lines.extend(["", hashtags])
 
     chapters: list[dict[str, str]] = []
     acc = 0.0

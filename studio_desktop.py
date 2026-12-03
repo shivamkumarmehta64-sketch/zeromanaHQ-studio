@@ -112,11 +112,13 @@ OPEN_FILE_ON_LAUNCH: str = ""
 ALLOWED_ENV_KEYS = (
     "GEMINI_API_KEY",
     "GEMINI_MODEL",
+    "HF_TOKEN",
     "CF_ACCOUNT_ID",
     "CF_API_TOKEN",
     "GOOGLE_CLIENT_ID",
     "GOOGLE_CLIENT_SECRET",
     "GOOGLE_REFRESH_TOKEN",
+    "GOOGLE_STUDIO_REFRESH_TOKEN",
     "GOOGLE_DRIVE_FOLDER_ID",
     "YTDLP_COOKIES_BROWSER",
 )
@@ -942,6 +944,155 @@ def api_copilot_calendar(days: int = 7) -> dict[str, Any]:
     return build_publish_calendar(days=days)
 
 
+class CopilotChatRequest(BaseModel):
+    message: str
+    history: list[dict[str, str]] = []
+    editor_context: dict[str, Any] = {}
+
+
+class CopilotExecuteRequest(BaseModel):
+    tool: str
+    args: dict[str, Any] = {}
+    confirmed: bool = False
+
+
+def _execute_whitelisted_tool(tool: str, args: dict[str, Any]) -> dict[str, Any]:
+    """Execute a validated, sandboxed Studio tool without raw shell access."""
+    if tool == "set_editor_state":
+        return {"ok": True, "ui_action": {"type": "set_editor_state", "args": args}}
+    if tool == "run_critic_audit":
+        from critic_agent import run_critic_feedback_cycle
+
+        rep = run_critic_feedback_cycle(use_cloud_reflection=False)
+        return {
+            "ok": True,
+            "data": {
+                "avg_viral_score": rep["avg_viral_score"],
+                "exports_audited": rep["exports_audited"],
+                "top_issues": rep["top_issues"],
+                "troubles": rep["troubles"],
+                "learned_rules": rep["learned_rules"],
+            },
+        }
+    if tool == "clean_cache":
+        return {"ok": True, **inspect_or_clean_cache(clean=True)}
+    if tool == "learn_style_from_urls":
+        from style_analyzer import learn_style_from_urls
+
+        urls = [str(u) for u in (args.get("urls") or [])]
+        jid = JOB_MANAGER.enqueue_task(
+            "learn_style",
+            f"[Copilot] Learning editing style from {len(urls)} reference URL(s)...\n",
+            lambda: (learn_style_from_urls(urls), "[Copilot] Updated STYLE refrence/style_profile.json.\n"),
+            label="Learn Style from Reference Links",
+        )
+        return {"ok": True, "queued_job_id": jid, "message": f"Queued style learning for {len(urls)} URL(s)"}
+    if tool == "delete_project":
+        pid = str(args.get("project_id") or "").strip()
+        if not pid:
+            return {"ok": False, "error": "Missing project_id"}
+        delete_project(pid)
+        return {"ok": True, "deleted": pid}
+    if tool == "auto_captions":
+        src = str(args.get("input_path") or "").strip()
+        if not src:
+            candidates = sorted(SOURCE_DIR.glob("*.*")) if SOURCE_DIR.exists() else []
+            vids = [p for p in candidates if p.suffix.lower() in {".mp4", ".mkv", ".mov", ".webm"}]
+            src = str(vids[0]) if vids else ""
+        if not src or not Path(src).exists():
+            return {"ok": False, "error": "Import or select a source video first."}
+        src_path = Path(src).resolve()
+        if REPO_ROOT.resolve() not in src_path.parents:
+            return {"ok": False, "error": "Path outside workspace is blocked."}
+        out_ass = CACHE_DIR / f"{src_path.stem}_copilot.ass"
+
+        def _cap_task() -> tuple[dict[str, Any], str]:
+            ass_p, timed, dur = transcribe_english_ass(src_path, out_ass)
+            return {"ass_path": str(ass_p), "segments": timed, "duration": dur}, f"[Copilot] Generated {len(timed)} caption beats.\n"
+
+        jid = JOB_MANAGER.enqueue_task("captions", f"[Copilot] Auto-captions for {src_path.name}\n", _cap_task, label="Copilot Auto-Captions")
+        return {"ok": True, "queued_job_id": jid, "message": f"Queued Auto-Captions for {src_path.name}"}
+
+    mcp_res = handle_mcp_message({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": tool, "arguments": args},
+    })
+    content = ((mcp_res or {}).get("result") or {}).get("content") or []
+    if content and isinstance(content[0], dict) and "text" in content[0]:
+        try:
+            return {"ok": True, "data": json.loads(content[0]["text"])}
+        except Exception:
+            return {"ok": True, "text": content[0]["text"]}
+    return {"ok": True, "raw": mcp_res}
+
+
+@app.post("/api/copilot/chat")
+def api_copilot_chat(req: CopilotChatRequest) -> dict[str, Any]:
+    from studio_copilot import CONFIRM_REQUIRED_TOOLS, SAFE_AUTO_TOOLS, plan_copilot_response
+
+    plan = plan_copilot_response(req.message, history=req.history, context=req.editor_context)
+    tool_results: list[dict[str, Any]] = []
+    pending_confirmations: list[dict[str, Any]] = []
+    ui_actions: list[dict[str, Any]] = []
+
+    for act in plan.get("actions") or []:
+        tname = act["tool"]
+        targs = act.get("args") or {}
+        if tname in SAFE_AUTO_TOOLS:
+            res = _execute_whitelisted_tool(tname, targs)
+            if res.get("ui_action"):
+                ui_actions.append(res["ui_action"])
+            tool_results.append({"tool": tname, "label": act.get("label", tname), "result": res})
+        elif tname in CONFIRM_REQUIRED_TOOLS:
+            pending_confirmations.append({
+                "tool": tname,
+                "args": targs,
+                "label": act.get("label", tname),
+                "warning": CONFIRM_REQUIRED_TOOLS[tname],
+            })
+
+    return {
+        "ok": True,
+        "reply": plan.get("reply", ""),
+        "brain": plan.get("brain", "offline-rules"),
+        "tool_results": tool_results,
+        "pending_confirmations": pending_confirmations,
+        "ui_actions": ui_actions,
+    }
+
+
+@app.post("/api/copilot/execute")
+def api_copilot_execute(req: CopilotExecuteRequest) -> dict[str, Any]:
+    from studio_copilot import ALLOWED_TOOLS, CONFIRM_REQUIRED_TOOLS
+
+    if req.tool not in ALLOWED_TOOLS:
+        raise HTTPException(status_code=403, detail=f"Blocked tool '{req.tool}': not in Studio allowlist.")
+    if req.tool in CONFIRM_REQUIRED_TOOLS and not req.confirmed:
+        raise HTTPException(status_code=400, detail="Explicit user confirmation required for this action.")
+    return _execute_whitelisted_tool(req.tool, req.args)
+
+
+@app.get("/api/critic/report")
+def api_critic_report() -> dict[str, Any]:
+    from critic_agent import CRITIC_MEMORY_PATH, run_critic_feedback_cycle
+
+    if CRITIC_MEMORY_PATH.exists():
+        try:
+            return json.loads(CRITIC_MEMORY_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return run_critic_feedback_cycle(use_cloud_reflection=False)
+
+
+@app.post("/api/critic/audit")
+def api_critic_audit(refresh: bool = True) -> dict[str, Any]:
+    from critic_agent import run_critic_feedback_cycle
+
+    return run_critic_feedback_cycle(use_cloud_reflection=refresh)
+
+
 @app.get("/api/mcp/config")
 def api_mcp_config() -> dict[str, Any]:
     return {
@@ -1204,7 +1355,7 @@ def api_misc_action(payload: dict[str, Any]) -> dict[str, Any]:
         _start_subprocess_job("analyze_style", build_worker_cmd("style_analyzer"))
         return {"ok": True}
     if action == "oauth":
-        _start_subprocess_job("oauth", build_worker_cmd("setup_oauth"))
+        _start_subprocess_job("oauth", build_worker_cmd("setup_oauth", ["--profile", "studio"]))
         return {"ok": True}
     raise HTTPException(status_code=400, detail=f"Unknown action: {action}")
 
@@ -1307,20 +1458,56 @@ def main() -> None:
         try:
             import webview
 
+            if sys.platform == "win32" and not os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"):
+                os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
+                    "--js-flags=--max-old-space-size=512 --renderer-process-limit=2"
+                )
+
+            class NativeDesktopBridge:
+                """Native Windows bridge exposed to WebView2 via window.pywebview.api."""
+
+                def pick_media_file(self) -> dict[str, Any]:
+                    wins = webview.windows
+                    if not wins:
+                        return {"ok": False, "detail": "No active window"}
+                    file_types = (
+                        "Media Files (*.mp4;*.mkv;*.mov;*.webm;*.avi;*.mp3;*.wav;*.m4a;*.png;*.jpg;*.jpeg;*.webp;*.cbz)",
+                        "All Files (*.*)",
+                    )
+                    picked = wins[0].create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False, file_types=file_types)
+                    if not picked:
+                        return {"ok": False, "cancelled": True}
+                    src_p = Path(picked[0]).resolve()
+                    if not src_p.exists():
+                        return {"ok": False, "detail": "Selected file not found"}
+                    SOURCE_DIR.mkdir(parents=True, exist_ok=True)
+                    dest_p = SOURCE_DIR / src_p.name
+                    if src_p.parent != SOURCE_DIR.resolve() and not dest_p.exists():
+                        shutil.copy2(src_p, dest_p)
+                    return {"ok": True, "name": dest_p.name, "path": str(dest_p)}
+
+                def open_export_folder(self) -> dict[str, Any]:
+                    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+                    if sys.platform == "win32":
+                        os.startfile(str(OUTPUT_DIR))
+                    return {"ok": True, "path": str(OUTPUT_DIR)}
+
             webview_profile = CACHE_DIR / "webview_profile"
             webview_profile.mkdir(parents=True, exist_ok=True)
             webview.create_window(
-                "ZeroManaHQ AI YT Studio",
+                "ZeroManaHQ Studio",
                 url,
                 width=1420,
                 height=900,
-                min_size=(1100, 700),
-                background_color="#0f0f12",
+                min_size=(1060, 680),
+                background_color="#141418",
+                js_api=NativeDesktopBridge(),
             )
             webview.start(
                 private_mode=False,
                 storage_path=str(webview_profile),
                 icon=str(ICO_PATH) if ICO_PATH.exists() else None,
+                gui="edgechromium" if sys.platform == "win32" else None,
             )
             return
         except Exception as exc:

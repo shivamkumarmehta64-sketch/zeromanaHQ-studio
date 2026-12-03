@@ -10,6 +10,7 @@ Tailored for local creator workstations (e.g., 16-thread CPU, 7.7 GB RAM, RTX 30
 from __future__ import annotations
 
 import ctypes
+import gc
 import json
 import os
 import queue
@@ -111,12 +112,16 @@ def get_system_health(nvenc_ready: bool = False) -> dict[str, Any]:
     except Exception:
         cuda_whisper = False
 
+    ram_total = float(mem.get("ram_total_gb", 0.0) or 0.0)
+    ram_free = float(mem.get("ram_free_gb", 0.0) or 0.0)
     return {
         "cpu_threads": os.cpu_count() or 4,
         **mem,
         "disk_free_gb": free_gb,
         "disk_total_gb": total_gb,
         "disk_low": free_gb < 2.5,
+        "low_ram_mode": 0 < ram_free < 2.0,
+        "device_profile": "8gb-rtx-optimized" if (0 < ram_total <= 9.0 and nvenc_ready) else ("rtx-accelerated" if nvenc_ready else "standard"),
         **gpu,
         "nvenc_ready": nvenc_ready,
         "cuda_whisper": cuda_whisper,
@@ -265,15 +270,17 @@ class JobManager:
             final_status = "done"
             try:
                 if item["kind"] == "subprocess":
-                    proc = subprocess.Popen(
-                        item["cmd"],
-                        cwd=str(item["cwd"]),
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.STDOUT,
-                        text=True,
-                        encoding="utf-8",
-                        errors="replace",
-                    )
+                    popen_kwargs: dict[str, Any] = {
+                        "cwd": str(item["cwd"]),
+                        "stdout": subprocess.PIPE,
+                        "stderr": subprocess.STDOUT,
+                        "text": True,
+                        "encoding": "utf-8",
+                        "errors": "replace",
+                    }
+                    if os.name == "nt":
+                        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                    proc = subprocess.Popen(item["cmd"], **popen_kwargs)
                     with self._lock:
                         self._active_proc = proc
                     assert proc.stdout is not None
@@ -313,4 +320,5 @@ class JobManager:
                 })
                 self._history = self._history[:20]
                 self._save_history()
+            gc.collect()
             self._queue.task_done()

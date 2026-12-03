@@ -807,6 +807,59 @@ class StudioUpgradeTests(unittest.TestCase):
         self.assertEqual(rpc_http.status_code, 200)
         self.assertIn("tools", rpc_http.json()["result"])
 
+    def test_sandboxed_ai_copilot_endpoints(self) -> None:
+        import os
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        from studio_desktop import app
+
+        client = TestClient(app)
+        with patch.dict(os.environ, {"GEMINI_API_KEY": ""}, clear=False):
+            # Safe read tool + UI action should auto-run; clean_cache must wait for confirmation
+            res = client.post(
+                "/api/copilot/chat",
+                json={"message": "Check RAM status, switch to 9:16, and clean cache", "editor_context": {}},
+            )
+            self.assertEqual(res.status_code, 200)
+            body = res.json()
+            self.assertTrue(body["ok"])
+            tools_ran = [t["tool"] for t in body["tool_results"]]
+            self.assertIn("get_studio_status", tools_ran)
+            self.assertIn("set_editor_state", tools_ran)
+            pending = [p["tool"] for p in body["pending_confirmations"]]
+            self.assertIn("clean_cache", pending)
+
+        # Unlisted / shell-like tools must be blocked with 403
+        blocked = client.post("/api/copilot/execute", json={"tool": "run_powershell", "args": {}, "confirmed": True})
+        self.assertEqual(blocked.status_code, 403)
+
+        # Sensitive tools without confirmed=True must be rejected with 400
+        unconfirmed = client.post("/api/copilot/execute", json={"tool": "clean_cache", "args": {}, "confirmed": False})
+        self.assertEqual(unconfirmed.status_code, 400)
+
+        # Viral EN+JP Shorts prompt should configure en-jp-mix, SEO, and confirmation-gated render
+        with patch.dict(os.environ, {"GEMINI_API_KEY": ""}, clear=False):
+            viral = client.post(
+                "/api/copilot/chat",
+                json={"message": "Remove Hindi voice, add original English + Japanese mix with BGM and viral Shorts visuals", "editor_context": {"topic": "Solo Leveling"}},
+            )
+            self.assertEqual(viral.status_code, 200)
+            vbody = viral.json()
+            self.assertEqual(vbody["ui_actions"][0]["args"]["audio_mode"], "en-jp-mix")
+            self.assertEqual(vbody["ui_actions"][0]["args"]["aspect_ratio"], "9:16")
+            self.assertEqual(vbody["ui_actions"][0]["args"]["filter_preset"], "anime-pop")
+            self.assertIn("generate_seo_and_hooks", [t["tool"] for t in vbody["tool_results"]])
+            self.assertIn("render_video", [p["tool"] for p in vbody["pending_confirmations"]])
+
+        # Critic AI & Troubleshooter endpoints
+        critic_res = client.post("/api/critic/audit?refresh=false")
+        self.assertEqual(critic_res.status_code, 200)
+        cbody = critic_res.json()
+        self.assertTrue(cbody["ok"])
+        self.assertIn("audits", cbody)
+        self.assertIn("troubles", cbody)
+        self.assertEqual(client.get("/api/critic/report").status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

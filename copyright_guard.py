@@ -33,7 +33,7 @@ def audit_project_safety(
     score = 0
 
     # 1. Audio Originality (35 pts)
-    if mode == "ai-recreate" or audio_mode in {"hindi-tts", "custom-voiceover"}:
+    if mode == "ai-recreate" or audio_mode in {"hindi-tts", "custom-voiceover", "en-jp-mix"}:
         score += 35
         audio_desc = (
             "Replaced source audio with your recorded custom voiceover + safe BGM."

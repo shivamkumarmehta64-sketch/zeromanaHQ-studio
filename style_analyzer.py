@@ -117,5 +117,34 @@ def load_style_profile() -> dict[str, Any]:
     return analyze_style_references()
 
 
+def learn_style_from_urls(urls: list[str], style_dir: Path = STYLE_DIR) -> dict[str, Any]:
+    """Download up to 5 reference Reels/Shorts URLs into STYLE refrence/ and rebuild style_profile.json."""
+    import subprocess
+    import sys
+
+    clean_urls = [u.strip() for u in (urls or []) if str(u).strip().startswith(("http://", "https://"))][:5]
+    if not clean_urls:
+        raise ValueError("Provide at least one valid Instagram or YouTube URL.")
+    style_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        sys.executable,
+        "-m",
+        "yt_dlp",
+        "--no-warnings",
+        "-f",
+        "mp4/best",
+        "-o",
+        str(style_dir / "ref_%(id)s.%(ext)s"),
+        *clean_urls,
+    ]
+    kwargs: dict[str, Any] = {"capture_output": True, "text": True, "timeout": 180}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    res = subprocess.run(cmd, **kwargs)
+    if res.returncode != 0 and not any(style_dir.glob("ref_*.*")):
+        raise RuntimeError((res.stderr or res.stdout or "yt-dlp failed")[-300:])
+    return analyze_style_references(style_dir=style_dir)
+
+
 if __name__ == "__main__":
     print(json.dumps(analyze_style_references(), indent=2))

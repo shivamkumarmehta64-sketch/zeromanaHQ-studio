@@ -5,6 +5,7 @@
 credentials.json
 service_account.json
 token.json
+token_studio.json
 client_secret*.json
 *.key
 *.pem

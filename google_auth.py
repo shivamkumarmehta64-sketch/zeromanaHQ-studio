@@ -1,9 +1,8 @@
 """ZeroManaHQ Cloud Studio - Shared Google OAuth 2.0 Helper.
 
-Uses OAuth 2.0 Refresh Token credentials (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
-GOOGLE_REFRESH_TOKEN) with scopes for both Google Drive (drive.file) and YouTube
-Data API v3 (youtube.upload). Avoids Service Accounts so personal My Drive uploads
-never hit 403 storageQuotaExceeded.
+Uses separate refresh-token profiles for Google Drive/YouTube uploads and the
+additional YouTube Studio/Analytics permissions. Avoids Service Accounts so
+personal My Drive uploads never hit 403 storageQuotaExceeded.
 """
 
 from __future__ import annotations
@@ -19,13 +18,23 @@ from googleapiclient.discovery import build
 
 from app_paths import REPO_ROOT
 
-TOKEN_PATH = REPO_ROOT / "token.json"
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 SCOPES = [
     "https://www.googleapis.com/auth/drive.file",
+    "https://www.googleapis.com/auth/youtube.upload",
+]
+STUDIO_SCOPES = [
     "https://www.googleapis.com/auth/youtube.force-ssl",
     "https://www.googleapis.com/auth/yt-analytics.readonly",
 ]
+STUDIO_REFRESH_TOKEN_KEY = "GOOGLE_STUDIO_REFRESH_TOKEN"
+TOKEN_PATH = REPO_ROOT / "token.json"
+STUDIO_TOKEN_PATH = REPO_ROOT / "token_studio.json"
+
+TOKEN_PROFILES = (
+    (TOKEN_PATH, "GOOGLE_REFRESH_TOKEN", SCOPES),
+    (STUDIO_TOKEN_PATH, STUDIO_REFRESH_TOKEN_KEY, STUDIO_SCOPES),
+)
 
 
 def load_dotenv_file(env_path: Path | None = None) -> None:
@@ -74,11 +83,11 @@ def update_dotenv_keys(updates: dict[str, str], env_path: Path | None = None) ->
     target.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
 
 
-def _load_token_json() -> dict[str, Any] | None:
-    if not TOKEN_PATH.exists():
+def _load_token_json(token_path: Path = TOKEN_PATH) -> dict[str, Any] | None:
+    if not token_path.exists():
         return None
     try:
-        data = json.loads(TOKEN_PATH.read_text(encoding="utf-8"))
+        data = json.loads(token_path.read_text(encoding="utf-8"))
         if isinstance(data, dict) and data.get("refresh_token") and data.get("client_id") and data.get("client_secret"):
             return data
     except Exception:
@@ -92,48 +101,65 @@ def has_oauth_config() -> bool:
     has_env = bool(
         os.environ.get("GOOGLE_CLIENT_ID", "").strip()
         and os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
-        and os.environ.get("GOOGLE_REFRESH_TOKEN", "").strip()
+        and any(os.environ.get(token_key, "").strip() for _, token_key, _ in TOKEN_PROFILES)
     )
-    return has_env or (_load_token_json() is not None)
+    return has_env or any(_load_token_json(path) is not None for path, _, _ in TOKEN_PROFILES)
 
 
 def get_oauth_credentials(scopes: list[str] | None = None) -> Credentials | None:
     """Build and refresh OAuth 2.0 Credentials from environment variables or token.json.
 
-    Required environment variables (or token.json fallback):
+    Required environment variables (or token JSON fallback):
       - GOOGLE_CLIENT_ID
       - GOOGLE_CLIENT_SECRET
-      - GOOGLE_REFRESH_TOKEN
+      - GOOGLE_REFRESH_TOKEN for Drive/YouTube upload, or
+        GOOGLE_STUDIO_REFRESH_TOKEN for Studio/Analytics.
     """
+    required_scopes = set(scopes or SCOPES)
     load_dotenv_file()
     client_id = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
     client_secret = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
-    refresh_token = os.environ.get("GOOGLE_REFRESH_TOKEN", "").strip()
-    token_scopes = scopes or SCOPES
+    configured_profiles = False
 
-    if not (client_id and client_secret and refresh_token):
-        token_data = _load_token_json()
+    for token_path, refresh_key, profile_scopes in TOKEN_PROFILES:
+        refresh_token = os.environ.get(refresh_key, "").strip()
+        if client_id and client_secret and refresh_token:
+            configured_profiles = True
+            if required_scopes.issubset(profile_scopes):
+                creds = Credentials(
+                    token=None,
+                    refresh_token=refresh_token,
+                    token_uri=TOKEN_URI,
+                    client_id=client_id,
+                    client_secret=client_secret,
+                    scopes=profile_scopes,
+                )
+                creds.refresh(Request())
+                return creds
+
+        token_data = _load_token_json(token_path)
         if not token_data:
-            return None
-        client_id = str(token_data["client_id"]).strip()
-        client_secret = str(token_data["client_secret"]).strip()
-        refresh_token = str(token_data["refresh_token"]).strip()
-        token_scopes = list(token_data.get("scopes") or token_scopes)
-        if scopes and not set(scopes).issubset(set(token_scopes)):
-            missing = ", ".join(sorted(set(scopes) - set(token_scopes)))
-            print(f"[OAuth] token.json is missing scope(s): {missing}. Run setup_oauth.py to re-authorize.")
-            return None
+            continue
+        configured_profiles = True
+        token_scopes = list(token_data.get("scopes") or profile_scopes)
+        if not required_scopes.issubset(token_scopes):
+            continue
+        creds = Credentials(
+            token=None,
+            refresh_token=str(token_data["refresh_token"]).strip(),
+            token_uri=TOKEN_URI,
+            client_id=str(token_data["client_id"]).strip(),
+            client_secret=str(token_data["client_secret"]).strip(),
+            scopes=token_scopes,
+        )
+        creds.refresh(Request())
+        return creds
 
-    creds = Credentials(
-        token=None,
-        refresh_token=refresh_token,
-        token_uri=TOKEN_URI,
-        client_id=client_id,
-        client_secret=client_secret,
-        scopes=token_scopes,
-    )
-    creds.refresh(Request())
-    return creds
+    if configured_profiles:
+        missing = ", ".join(sorted(required_scopes))
+        profile_hint = " --profile studio" if required_scopes.issubset(STUDIO_SCOPES) else ""
+        print(f"[OAuth] No configured token includes the required scope(s): {missing}. Run setup_oauth.py{profile_hint}.")
+    return None
 
 
 def get_oauth_scope_status() -> dict[str, Any]:
@@ -148,13 +174,18 @@ def get_oauth_scope_status() -> dict[str, Any]:
             "analytics": False,
             "needs_reauth": False,
         }
-    token_data = _load_token_json()
-    raw_scopes = list(token_data.get("scopes") or SCOPES) if token_data else list(SCOPES)
-    joined = " ".join(raw_scopes)
-    drive_ok = "drive.file" in joined
-    studio_ok = "youtube.force-ssl" in joined
-    upload_ok = studio_ok or ("youtube.upload" in joined)
-    analytics_ok = "yt-analytics.readonly" in joined
+    granted_scopes: set[str] = set()
+    for token_path, refresh_key, profile_scopes in TOKEN_PROFILES:
+        token_data = _load_token_json(token_path)
+        if os.environ.get(refresh_key, "").strip():
+            granted_scopes.update(profile_scopes)
+        if token_data:
+            granted_scopes.update(token_data.get("scopes") or profile_scopes)
+
+    drive_ok = "https://www.googleapis.com/auth/drive.file" in granted_scopes
+    studio_ok = "https://www.googleapis.com/auth/youtube.force-ssl" in granted_scopes
+    upload_ok = studio_ok or "https://www.googleapis.com/auth/youtube.upload" in granted_scopes
+    analytics_ok = "https://www.googleapis.com/auth/yt-analytics.readonly" in granted_scopes
     return {
         "configured": True,
         "drive": drive_ok,

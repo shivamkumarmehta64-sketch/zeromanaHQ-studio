@@ -32,7 +32,13 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 # 2. Configure .env (copy from .env.example and add GEMINI_API_KEY, CF_ACCOUNT_ID, CF_API_TOKEN)
 Copy-Item .env.example .env
 .venv\Scripts\python.exe setup_oauth.py
+# Optional: enable live YouTube Studio editing and Analytics separately
+.venv\Scripts\python.exe setup_oauth.py --profile studio
 
 # 3. Launch Desktop Studio (or pass --web for browser mode)
 .venv\Scripts\python.exe studio_desktop.py
 ```
+
+The standard OAuth profile grants Google Drive file access and YouTube uploads.
+The separate `studio` profile grants live YouTube management and Analytics access.
+You can authorize the Studio profile later from **Settings → Authorize Studio + Analytics**.
