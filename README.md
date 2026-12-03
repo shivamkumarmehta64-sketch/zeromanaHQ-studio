@@ -1,6 +1,6 @@
 # ZeroManaHQ — AI YouTube Studio & Automated Video Editor
 
-Desktop + Web Studio (`pywebview` / FastAPI) for analyzing your YouTube channel, researching trending anime formats, studying source Instagram Reels / videos, and rendering copyright-safe `9:16` Shorts & `16:9` recap videos.
+Desktop + Web Studio (`pywebview` / FastAPI) for analyzing your YouTube channel, researching anime trends, studying reference videos, and rendering `9:16` Shorts & `16:9` recap videos. Processing or changing a video does not grant usage rights or guarantee copyright clearance.
 
 ---
 
@@ -11,7 +11,7 @@ Desktop + Web Studio (`pywebview` / FastAPI) for analyzing your YouTube channel,
 | `studio_desktop.py` + `desktop_ui/` | YT Studio–inspired Desktop & Web app (Dashboard, Create & Edit, Content, Trends, Settings) |
 | `ZeroManaHQ_Studio.bat` | One-click Windows launcher for the native Desktop Studio |
 | `yt_research_engine.py` | YouTube channel analytics, anime trend search (`yt-dlp`), & Gemini Vision Reel/video study |
-| `copyright_guard.py` | Pre-flight Content ID & YPP Reused-Content safety scorer + private upload check |
+| `copyright_guard.py` | Heuristic pre-flight checks and private-upload status inspection; not a legal clearance or Content ID guarantee |
 | `transformer_agent.py` | Core video orchestrator (`remix-transform`, `longform-recap`, `manga-to-short`, `ai-recreate`) |
 | `hermes_agent.py` | Original AI Hindi script + Cloudflare Flux manga panel + Edge-TTS/gTTS generator |
 | `manga_converter.py` | Smart manga page / `.cbz` slicer + Ken Burns motion-comic renderer |
@@ -42,3 +42,14 @@ Copy-Item .env.example .env
 The standard OAuth profile grants Google Drive file access and YouTube uploads.
 The separate `studio` profile grants live YouTube management and Analytics access.
 You can authorize the Studio profile later from **Settings → Authorize Studio + Analytics**.
+
+## Antigravity licensed-source workflow
+
+The Antigravity CLI can inspect channel analytics, create a vertical edit with AI-generated metadata, and optionally stage it as a **private** YouTube upload. Confirm that you own or have permission to use every included video and audio element before processing. The workflow preserves source framing and adds source attribution; it does not remove creator watermarks or promise that a video will avoid a claim.
+
+```powershell
+.venv\Scripts\python.exe antigravity_cli.py run "D:\videos\licensed-source.mp4" --confirm-rights --upload
+.venv\Scripts\python.exe antigravity_cli.py channel
+```
+
+Uploads from this workflow are private and unscheduled for manual review. Review the rights, claims, metadata, and YouTube processing results before publishing.

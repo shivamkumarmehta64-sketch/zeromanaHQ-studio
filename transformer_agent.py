@@ -50,6 +50,7 @@ from hermes_agent import (
     slugify,
     supports_nvenc,
 )
+from media_pipeline import auto_crop_letterbox, clean_topic_and_creators
 from media_pipeline import (
     apply_brand_overlay_filters,
     apply_sticker_badge_filter,
@@ -90,7 +91,11 @@ def probe_video_info(video_path: Path) -> dict[str, Any]:
         }
 
 
-def download_source_url(url: str, ffmpeg_exe: str) -> tuple[Path, str]:
+def download_source_url(
+    url: str,
+    ffmpeg_exe: str,
+    preserve_source_title: bool = False,
+) -> tuple[Path, str]:
     """Download a video from Instagram Reel / YouTube / TikTok / X via yt-dlp."""
     dl_dir = CACHE_DIR / "downloads"
     dl_dir.mkdir(parents=True, exist_ok=True)
@@ -143,7 +148,8 @@ def download_source_url(url: str, ffmpeg_exe: str) -> tuple[Path, str]:
             if not video_path.exists():
                 raise FileNotFoundError(f"Downloaded file missing: {video_path}")
             print(f"[Transformer] Downloaded URL -> {video_path.name}")
-            return video_path, extracted_title
+            cleaned_title, _ = clean_topic_and_creators(extracted_title)
+            return video_path, extracted_title if preserve_source_title else cleaned_title
         except subprocess.CalledProcessError as exc:
             last_err = (exc.stderr or exc.stdout or str(exc)).strip()
         except Exception as exc:
@@ -806,6 +812,13 @@ def run_transformer(
 
     if input_video is None or not input_video.exists():
         raise FileNotFoundError(f"{mode} mode requires a valid --input <file/folder> or --url <link>.")
+
+    if (
+        mode == "remix-transform"
+        and opts.get("aspect_ratio", "9:16") == "9:16"
+        and not bool((sb or {}).get("preserve_source_framing", False))
+    ):
+        input_video = auto_crop_letterbox(input_video, ffmpeg_exe, CACHE_DIR / "autocrop")
 
     effective_topic = (extracted_title or topic) if topic.strip().lower() in {"", "auto"} else topic
     slug = slugify(f"{effective_topic}_{'manga' if mode == 'manga-to-short' else audio_mode}_remix")

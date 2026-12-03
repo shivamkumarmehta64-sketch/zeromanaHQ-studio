@@ -1139,3 +1139,121 @@ def prune_cache(max_keep: int = 4) -> None:
                     old.unlink(missing_ok=True)
             except Exception:
                 pass
+
+
+def clean_topic_and_creators(raw_title: str, brand_name: str = "ZeroManaHQ") -> tuple[str, list[str]]:
+    """Strip third-party creator usernames (e.g. 'Video by sylver_ae', '@user') from extracted titles."""
+    creators: list[str] = []
+    text = (raw_title or "").strip()
+
+    for m in re.finditer(r"(?:video|reel|clip|post|edit)\s+by\s+@?([A-Za-z0-9._-]+)", text, flags=re.IGNORECASE):
+        creators.append(m.group(1))
+    for m in re.finditer(r"@([A-Za-z0-9._-]+)", text):
+        creators.append(m.group(1))
+
+    cleaned = re.sub(r"(?:video|reel|clip|post|edit)\s+by\s+@?[A-Za-z0-9._-]+", "", text, flags=re.IGNORECASE)
+    cleaned = re.sub(r"@[A-Za-z0-9._-]+", "", cleaned)
+    cleaned = re.sub(r"#\S+", "", cleaned)
+    cleaned = re.sub(r"https?://\S+", "", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" -_|•:")
+
+    if not cleaned or cleaned.lower() in {"video", "reel", "short", "shorts", "instagram", "tiktok"}:
+        cleaned = f"{brand_name} Dark Anime Motivation"
+    return cleaned, list(dict.fromkeys(c for c in creators if len(c) >= 2))
+
+
+def scrub_creators(composed: dict[str, Any], creators: list[str], brand_name: str = "ZeroManaHQ") -> None:
+    """Replace any leftover third-party creator handles/names in title, description, and captions."""
+    if not creators:
+        return
+    pattern = re.compile(r"@?(?:" + "|".join(re.escape(c) for c in creators) + r")\b", flags=re.IGNORECASE)
+    for key in ("title", "description", "topic", "pinned_comment"):
+        if isinstance(composed.get(key), str):
+            composed[key] = pattern.sub(brand_name, composed[key])
+    if isinstance(composed.get("tags"), list):
+        composed["tags"] = [t for t in composed["tags"] if not pattern.search(str(t))]
+    for seg in composed.get("segments") or []:
+        for skey in ("voice_en", "voice_hindi", "screen_text"):
+            if isinstance(seg.get(skey), str):
+                seg[skey] = pattern.sub(brand_name, seg[skey])
+
+
+def auto_crop_letterbox(video_path: Path, ffmpeg_exe: str, work_dir: Path) -> Path:
+    """Detect and crop top/bottom black bars (and baked-in text) from vertical letterboxed reels."""
+    import av
+    import numpy as np
+
+    try:
+        with av.open(str(video_path)) as container:
+            vstream = next((s for s in container.streams if s.type == "video"), None)
+            if vstream is None:
+                return video_path
+            w, h = int(vstream.codec_context.width or 0), int(vstream.codec_context.height or 0)
+            if w <= 0 or h <= 0 or w >= h:
+                return video_path
+            dur = float(container.duration / 1_000_000) if container.duration else 5.0
+            sample_times = [dur * 0.2, dur * 0.5, dur * 0.8]
+            frames_arr: list[np.ndarray] = []
+            idx = 0
+            for frame in container.decode(video=0):
+                if idx < len(sample_times) and (frame.time or 0.0) >= sample_times[idx]:
+                    frames_arr.append(np.asarray(frame.to_image()))
+                    idx += 1
+                if idx >= len(sample_times):
+                    break
+    except Exception:
+        return video_path
+
+    if not frames_arr:
+        return video_path
+
+    row_means = np.mean([f.mean(axis=(1, 2)) for f in frames_arr], axis=0)
+    active = row_means > 14.0
+    best_start, best_len = 0, 0
+    cur_start = None
+    for y, is_active in enumerate(active):
+        if is_active and cur_start is None:
+            cur_start = y
+        elif not is_active and cur_start is not None:
+            if y - cur_start > best_len:
+                best_start, best_len = cur_start, y - cur_start
+            cur_start = None
+    if cur_start is not None and (len(active) - cur_start) > best_len:
+        best_start, best_len = cur_start, len(active) - cur_start
+
+    if best_len < int(h * 0.25) or best_len > int(h * 0.78):
+        return video_path
+
+    crop_y = best_start + (best_start % 2)
+    crop_h = best_len - (best_len % 2)
+    crop_w = w - (w % 2)
+    if crop_h < 200 or crop_w < 200:
+        return video_path
+
+    work_dir.mkdir(parents=True, exist_ok=True)
+    safe_stem = re.sub(r"[^a-zA-Z0-9_-]+", "_", video_path.stem).strip("_")[:48] or "clip"
+    cropped_path = work_dir / f"autocrop_{safe_stem}.mp4"
+    print(f"[MediaPipeline] Detected letterbox ({w}x{h}) -> cropping active band {crop_w}x{crop_h} at y={crop_y}")
+    subprocess.run(
+        [
+            ffmpeg_exe,
+            "-y",
+            "-i",
+            str(video_path),
+            "-vf",
+            f"crop={crop_w}:{crop_h}:0:{crop_y}",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "16",
+            "-preset",
+            "fast",
+            "-c:a",
+            "copy",
+            str(cropped_path),
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return cropped_path

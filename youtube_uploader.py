@@ -100,9 +100,11 @@ def resumable_upload(
     meta: dict[str, Any],
     privacy: str,
     publish_at: str = "",
+    honor_metadata_schedule: bool = True,
 ) -> str:
     """Upload a single Short via YouTube Data API v3 with chunked resumable upload."""
-    publish_iso = _normalize_publish_at(publish_at or str(meta.get("scheduled_at", "")))
+    metadata_schedule = str(meta.get("scheduled_at", "")) if honor_metadata_schedule else ""
+    publish_iso = _normalize_publish_at(publish_at or metadata_schedule)
     desc = str(meta.get("description", "ZeroManaHQ Cloud Studio #shorts")).strip()
     related = str(meta.get("related_video_url", "")).strip()
     if related and related not in desc:
@@ -153,10 +155,13 @@ def main() -> None:
     parser.add_argument("--video", type=Path, default=None, help="Specific .mp4 path to upload")
     parser.add_argument("--privacy", choices=["private", "unlisted", "public"], default="private")
     parser.add_argument("--publish-at", default="", help="ISO-8601 UTC timestamp for scheduled publish (forces private)")
+    parser.add_argument("--no-schedule", action="store_true", help="Ignore scheduled_at in video metadata and upload without a publish time")
     parser.add_argument("--limit", type=int, default=1)
     parser.add_argument("--dry-run", action="store_true", help="Print upload plan without calling YouTube API")
     parser.add_argument("--execute", action="store_true", help="Explicit upload flag (enabled by default unless --dry-run)")
     args = parser.parse_args()
+    if args.no_schedule and args.publish_at:
+        parser.error("--no-schedule cannot be combined with --publish-at")
 
     log_path = args.dir / "uploaded_log.json"
     uploaded_log = load_uploaded_log(log_path)
@@ -184,8 +189,16 @@ def main() -> None:
 
     results: list[dict[str, Any]] = []
     for mp4_path, meta in pending[: args.limit]:
-        publish_iso = _normalize_publish_at(args.publish_at or str(meta.get("scheduled_at", "")))
-        video_id = resumable_upload(youtube, mp4_path, meta, args.privacy, publish_at=publish_iso)
+        metadata_schedule = "" if args.no_schedule else str(meta.get("scheduled_at", ""))
+        publish_iso = _normalize_publish_at(args.publish_at or metadata_schedule)
+        video_id = resumable_upload(
+            youtube,
+            mp4_path,
+            meta,
+            args.privacy,
+            publish_at=publish_iso,
+            honor_metadata_schedule=not args.no_schedule,
+        )
         url = f"https://www.youtube.com/watch?v={video_id}"
         eff_privacy = f"scheduled ({publish_iso})" if publish_iso else args.privacy
         print(f"[YouTube] Uploaded ({eff_privacy}): {url}")

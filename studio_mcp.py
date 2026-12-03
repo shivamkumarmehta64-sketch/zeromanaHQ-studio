@@ -224,6 +224,56 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "required": ["action"],
         },
     },
+    {
+        "name": "licensed_source_to_short_and_stage",
+        "description": (
+            "Process a source video only after the user confirms they own or have permission to use all "
+            "included video and audio. Preserve source framing and attribution, generate metadata, and "
+            "optionally stage the result as a private YouTube upload for manual review. This tool cannot "
+            "determine rights, guarantee copyright clearance, or publish publicly."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "description": "URL of a video you own or are licensed/authorized to use. Must start with http:// or https://.",
+                },
+                "rights_confirmed": {
+                    "type": "boolean",
+                    "description": "Required: confirm you own or have permission to use every video and audio element in the source.",
+                },
+                "topic": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Optional topic or title seed; the source title is used when omitted.",
+                },
+                "title": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Optional exact YouTube title override (max 100 chars). Auto-generated with #Shorts if omitted.",
+                },
+                "description": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Optional exact YouTube description override. Auto-generated with SEO summary and hashtags if omitted.",
+                },
+                "audio_mode": {
+                    "type": "string",
+                    "enum": ["en-jp-mix", "hindi-tts", "english-dub"],
+                    "default": "en-jp-mix",
+                    "description": "Narration mode: 'en-jp-mix' (English + Japanese punchlines), 'hindi-tts' (Hindi Edge-TTS), or 'english-dub'.",
+                },
+                "upload": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "Whether to upload the finished Short privately for manual review.",
+                },
+            },
+            "required": ["url", "rights_confirmed"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -442,6 +492,144 @@ def call_mcp_tool(name: str, args: dict[str, Any] | None = None) -> dict[str, An
                 }
             return post_comment_reply(str(params.get("parent_comment_id", "")), str(params.get("text", "")))
         raise ValueError(f"Unknown comments action: {action}")
+
+    if name == "licensed_source_to_short_and_stage":
+        import subprocess
+        from hermes_agent import CACHE_DIR, get_ffmpeg_exe, slugify
+        from media_pipeline import load_brand_kit
+        from transformer_agent import download_source_url, run_transformer
+
+        if params.get("rights_confirmed") is not True:
+            return {
+                "ok": False,
+                "error_type": "rights_confirmation_required",
+                "error": "Confirm that you own or have permission to use every video and audio element before processing.",
+            }
+        url = str(params.get("url", "")).strip()
+        if not url.startswith(("http://", "https://")):
+            return {
+                "ok": False,
+                "error_type": "validation_error",
+                "error": "Invalid 'url': must be a valid http:// or https:// link (e.g. 'https://www.instagram.com/reel/...').",
+            }
+        privacy = str(params.get("privacy", "private")).strip()
+        if privacy != "private":
+            return {
+                "ok": False,
+                "error_type": "validation_error",
+                "error": "This workflow only supports private uploads for manual review.",
+            }
+        audio_mode = str(params.get("audio_mode", "en-jp-mix")).strip()
+        if audio_mode not in {"en-jp-mix", "hindi-tts", "english-dub"}:
+            return {
+                "ok": False,
+                "error_type": "validation_error",
+                "error": f"Invalid 'audio_mode': {audio_mode!r}. Must be one of: en-jp-mix, hindi-tts, english-dub.",
+            }
+
+        try:
+            ffmpeg_exe = get_ffmpeg_exe()
+            raw_video, extracted_title = download_source_url(url, ffmpeg_exe, preserve_source_title=True)
+            work_dir = CACHE_DIR / "mcp_rebrand"
+            work_dir.mkdir(parents=True, exist_ok=True)
+
+            brand = load_brand_kit()
+            brand_name = str(brand.get("handle") or "ZeroManaHQ").lstrip("@") or "ZeroManaHQ"
+            topic = str(params.get("topic", "")).strip() or extracted_title or f"{brand_name} Anime Short"
+
+            composed = auto_compose_project(
+                url="",
+                input_path=str(raw_video),
+                vibe="fast-amv",
+                topic_override=topic,
+                bgm="auto",
+            )
+
+            title_override = str(params.get("title", "")).strip()
+            desc_override = str(params.get("description", "")).strip()
+            if title_override:
+                composed["title"] = title_override[:100]
+            elif "#shorts" not in str(composed.get("title", "")).lower():
+                composed["title"] = f"{str(composed.get('title') or topic)[:88]} #Shorts"
+            if desc_override:
+                composed["description"] = desc_override
+            elif not str(composed.get("description", "")).strip():
+                composed["description"] = f"{topic}\n\n#shorts #anime #zeromanahq"
+            source_credit = f"Source video: {url}"
+            if source_credit not in str(composed.get("description", "")):
+                composed["description"] = f"{str(composed.get('description', '')).strip()}\n\n{source_credit}".strip()
+
+            composed["mode"] = "remix-transform"
+            composed["aspect_ratio"] = "9:16"
+            composed["audio_mode"] = audio_mode
+            composed["mirror"] = False
+            composed["preserve_source_framing"] = True
+            composed["watermark_mask_zone"] = "none"
+            composed["source_video"] = str(raw_video)
+            composed["url"] = url
+
+            sb_path = work_dir / f"{slugify(topic)}_storyboard.json"
+            sb_path.write_text(json.dumps(composed, indent=2, ensure_ascii=False), encoding="utf-8")
+
+            manifest = run_transformer(
+                topic=topic,
+                mode="remix-transform",
+                input_video=raw_video,
+                style="dark-anime-motivation",
+                mirror=False,
+                audio_mode=audio_mode,
+                bgm="auto",
+                storyboard_path=sb_path,
+                watermark_mask_zone="none",
+                outro_trim_sec=float(composed.get("outro_trim_sec", 0.0) or 0.0),
+            )
+
+            upload_result: dict[str, Any] = {"uploaded": False, "skipped_reason": "upload=False"}
+            if bool(params.get("upload", True)):
+                up_proc = subprocess.run(
+                    [
+                        sys.executable,
+                        str(REPO_ROOT / "youtube_uploader.py"),
+                        "--video",
+                        str(manifest["video_path"]),
+                        "--privacy",
+                        "private",
+                        "--no-schedule",
+                        "--execute",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=300,
+                )
+                log_file = OUTPUT_DIR / "uploaded_log.json"
+                log_data = json.loads(log_file.read_text(encoding="utf-8")) if log_file.exists() else {}
+                mp4_name = Path(manifest["video_path"]).name
+                upload_result = {
+                    "uploaded": up_proc.returncode == 0 and mp4_name in log_data,
+                    "returncode": up_proc.returncode,
+                    "record": log_data.get(mp4_name),
+                    "stderr": up_proc.stderr.strip()[-400:] if up_proc.returncode != 0 else "",
+                }
+
+            return {
+                "ok": True,
+                "video_path": manifest["video_path"],
+                "thumbnail_path": manifest["thumbnail_path"],
+                "title": manifest["title"],
+                "description": composed["description"],
+                "tags": composed.get("tags", []),
+                "aspect_ratio": "9:16",
+                "rights_clearance": {
+                    "user_attested": True,
+                    "public_publish_allowed": False,
+                    "review_required": True,
+                },
+                "youtube_upload": upload_result,
+            }
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "error_type": "timeout", "error": "External download/upload timed out."}
+        except Exception as exc:
+            return {"ok": False, "error_type": "internal_error", "error": str(exc)}
 
     raise ValueError(f"Unknown MCP tool: {name}")
 

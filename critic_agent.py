@@ -55,6 +55,12 @@ def _audit_single_export(meta_path: Path) -> dict[str, Any]:
     # 2. Captions & Audio Sync (25 pts)
     raw_ass = str(data.get("ass_path") or "").strip()
     ass_path = Path(raw_ass) if raw_ass else None
+    if ass_path is None or not ass_path.is_file():
+        work_sub = CACHE_DIR / "hermes_work" / meta_path.stem
+        for cand in ("captions_enjp.ass", "captions.ass"):
+            if (work_sub / cand).is_file():
+                ass_path = work_sub / cand
+                break
     ass_events = 0
     if ass_path is not None and ass_path.is_file():
         ass_events = sum(1 for ln in ass_path.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.startswith("Dialogue:"))

@@ -37,6 +37,41 @@ def _extract_json_object(raw_text: str) -> dict[str, Any] | None:
         return None
 
 
+def _try_omniroute_json(prompt: str, temperature: float, timeout: int) -> tuple[dict[str, Any] | None, str]:
+    """Use local OmniRoute router (OpenAI-compatible /v1/chat/completions on port 20128) if running."""
+    api_key = os.environ.get("OMNIROUTE_API_KEY", "").strip()
+    base = (os.environ.get("OMNIROUTE_BASE_URL") or os.environ.get("ANTHROPIC_BASE_URL") or "").strip().rstrip("/")
+    if not base and api_key:
+        base = "http://localhost:20128"
+    if not base:
+        return None, ""
+    url = f"{base}/v1/chat/completions" if not base.endswith("/v1") else f"{base}/chat/completions"
+    model = os.environ.get("OMNIROUTE_MODEL", "auto").strip() or "auto"
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    payload = json.dumps({
+        "model": model,
+        "messages": [
+            {"role": "system", "content": "Always respond with a single valid JSON object and no extra commentary."},
+            {"role": "user", "content": prompt},
+        ],
+        "temperature": temperature,
+        "max_tokens": 1600,
+    }).encode("utf-8")
+    req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = json.loads(resp.read().decode("utf-8"))
+        text = str(raw["choices"][0]["message"]["content"])
+        parsed = _extract_json_object(text)
+        if parsed is not None:
+            return parsed, f"omniroute:{raw.get('model', model)}"
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, KeyError, IndexError, json.JSONDecodeError):
+        pass
+    return None, ""
+
+
 def _try_gemini_json(prompt: str, temperature: float, timeout: int) -> tuple[dict[str, Any] | None, str]:
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
@@ -136,9 +171,9 @@ def _try_huggingface_json(prompt: str, temperature: float, timeout: int) -> tupl
 
 
 def call_cloud_json(prompt: str, temperature: float = 0.7, timeout: int = 22) -> tuple[dict[str, Any] | None, str]:
-    """Cascade across Gemini -> Cloudflare Workers AI -> Hugging Face Inference Router."""
+    """Cascade across OmniRoute -> Gemini -> Cloudflare Workers AI -> Hugging Face Inference Router."""
     load_dotenv_file(REPO_ROOT / ".env")
-    for fn in (_try_gemini_json, _try_cloudflare_json, _try_huggingface_json):
+    for fn in (_try_omniroute_json, _try_gemini_json, _try_cloudflare_json, _try_huggingface_json):
         parsed, provider = fn(prompt, temperature, timeout)
         if parsed is not None:
             return parsed, provider

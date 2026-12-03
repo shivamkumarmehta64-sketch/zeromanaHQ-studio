@@ -191,41 +191,61 @@ def call_gemini_script(topic: str, style: str, api_key: str) -> dict[str, Any] |
 
 def build_fallback_package(topic: str, style: str) -> dict[str, Any]:
     """Deterministic 50-58s viral story package (Hindi + EN+JP) when cloud LLMs are unavailable."""
+    low_t = (topic or "").lower()
+    is_black_clover = "black clover" in low_t or "asta" in low_t or "yami" in low_t
+    if is_black_clover:
+        seg1_en = (
+            f"Everyone laughed when {topic} began with zero magic and zero talent. "
+            "While the world chased easy shortcuts, he stood alone in the rain and refused to bow down."
+        )
+        seg2_en = (
+            "Every time he fell, they mocked his dream. Every wound was supposed to break him, "
+            "yet he stood back up stronger, turning every doubt into pure anti-magic fuel."
+        )
+        seg1_hi = (
+            f"सबने कहा था कि {topic} तुम्हारे बस की बात नहीं है, लेकिन उन्होंने एक चीज़ नहीं देखी। "
+            "जब दुनिया के पास बड़े-बड़े वरदान और ताकत थी, तब उसके पास कुछ भी नहीं था—सिवाय एक अटूट ज़िद के।"
+        )
+    else:
+        seg1_en = (
+            f"Everyone doubted {topic} when there were zero guarantees and zero shortcuts. "
+            "While the world panicked and chased noise, he stood alone in silence and refused to break."
+        )
+        seg2_en = (
+            "Every setback was supposed to end the journey, yet every hit sharpened his focus, "
+            "turning quiet discipline into an unstoppable mindset."
+        )
+        seg1_hi = (
+            f"सबने कहा था कि {topic} आसान नहीं है, लेकिन उन्होंने एक चीज़ नहीं देखी। "
+            "जब दुनिया शोर मचा रही थी, तब उसने खामोशी से खुद को हर हाल से ऊपर उठा लिया।"
+        )
+
     segments = [
         {
             "start_sec": 0.0,
             "end_sec": 14.0,
             "voice_jp": "限界を超えろ！",
-            "voice_en": (
-                f"Everyone laughed when {topic} began with zero magic and zero talent. "
-                "While the world chased easy shortcuts, he stood alone in the rain and refused to bow down."
-            ),
-            "voice_hindi": (
-                f"सबने कहा था कि {topic} तुम्हारे बस की बात नहीं है, लेकिन उन्होंने एक चीज़ नहीं देखी। "
-                "जब दुनिया के पास बड़े-बड़े वरदान और ताकत थी, तब उसके पास कुछ भी नहीं था—सिवाय एक अटूट ज़िद के।"
-            ),
-            "screen_text": "NO TALENT. ONLY WILL.",
+            "voice_en": seg1_en,
+            "voice_hindi": seg1_hi,
+            "screen_text": "NO EXCUSES. ONLY WILL.",
             "image_prompt": (
-                f"Original dark anime manga young warrior with spiky ash-grey hair and tattered black cloak "
-                f"standing alone in heavy rain, faint crimson aura, {style}, dramatic ink shadows, no text"
+                f"Original dark anime manga warrior standing alone in heavy rain, "
+                f"faint crimson aura, {style}, dramatic ink shadows, no text"
             ),
         },
         {
             "start_sec": 14.0,
             "end_sec": 29.0,
             "voice_jp": "諦めるな！",
-            "voice_en": (
-                "Every time he fell, they mocked his dream. Every wound was supposed to break him, "
-                "yet he stood back up stronger, turning every doubt into pure anti-magic fuel."
-            ),
+            "voice_en": seg2_en,
             "voice_hindi": (
                 "हर बार जब वो गिरा, लोगों ने मज़ाक उड़ाया। हर बार जब चोट लगी, किस्मत ने दरवाज़ा बंद किया। "
                 "लेकिन उसने एक बार भी शिकायत नहीं की—वो हर हार के बाद पहले से ज़्यादा खतरनाक होकर खड़ा हुआ।"
             ),
             "screen_text": "EVERYBODY DOUBTED HIM.",
             "image_prompt": (
-                f"Close-up dark Japanese manga panel of intense emerald-and-crimson glowing eyes in pitch darkness, "
-                f"rain streaks across scarred face, fierce determination, {style}, high contrast ink art, no text"
+                f"Close-up dark Japanese manga panel of intense glowing eyes in pitch darkness, "
+                f"rain streaks across face, fierce determination, {style}, high contrast ink art, no text"
             ),
         },
         {
@@ -469,10 +489,44 @@ async def _synthesize_segment_tts(
                 await asyncio.sleep(1.0)
 
     # Cloud runner fallback (e.g., GitHub Actions Azure IP blocked by Edge-TTS)
-    from gtts import gTTS
+    gtts_lang = "ja" if voice.startswith("ja-") else ("en" if voice.startswith("en-") else "hi")
+    try:
+        from gtts import gTTS
 
-    print("[Hermes][TTS] Falling back to gTTS (hi)...")
-    gTTS(text=text, lang="hi").save(str(out_mp3))
+        print(f"[Hermes][TTS] Falling back to gTTS ({gtts_lang})...")
+        gTTS(text=text, lang=gtts_lang).save(str(out_mp3))
+    except Exception as gtts_exc:
+        print(f"[Hermes][TTS] gTTS failed ({gtts_exc}); using offline fallback...")
+        if os.name == "nt":
+            wav_tmp = out_mp3.with_suffix(".sapi.wav")
+            ps_script = (
+                "Add-Type -AssemblyName System.Speech; "
+                "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                "$s.Rate = 2; "
+                f"$s.SetOutputToWaveFile('{str(wav_tmp).replace(chr(39), chr(39)*2)}'); "
+                f"$s.Speak('{text.replace(chr(39), chr(39)*2)}'); "
+                "$s.Dispose()"
+            )
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command", ps_script],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if wav_tmp.exists() and wav_tmp.stat().st_size > 1000:
+                subprocess.run(
+                    [get_ffmpeg_exe(), "-y", "-i", str(wav_tmp), "-c:a", "libmp3lame", "-b:a", "192k", str(out_mp3)],
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                wav_tmp.unlink(missing_ok=True)
+        if not out_mp3.exists() or out_mp3.stat().st_size < 500:
+            est_dur = max(1.8, len(text.split()) * 0.42)
+            _write_silence_mp3(out_mp3, est_dur, get_ffmpeg_exe())
+
     dur = get_audio_duration(out_mp3)
     words = text.split()
     step = dur / max(1, len(words))
