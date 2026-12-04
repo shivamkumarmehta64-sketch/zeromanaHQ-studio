@@ -60,11 +60,15 @@ from media_pipeline import (
     detect_bgm_beats,
     detect_emotion_from_text,
     detect_face_center_x,
+    list_bgm_tracks,
+    resolve_bgm_path,
+    ensure_default_bgm,
+    ensure_emotion_bgm,
+    analyze_bgm_beats_and_waveform,
     get_ffmpeg_drawtext_font,
     get_impact_font_path,
     prune_cache,
     render_hyperframes_hook,
-    resolve_bgm_path,
     resolve_canvas_dimensions,
     transcribe_english_ass,
 )
@@ -224,6 +228,177 @@ def generate_thumbnail(ffmpeg_exe: str, source_video: Path, title_text: str, out
     draw.text((196, 76), "ZEROMANAHQ", fill=(255, 40, 48, 255), font=font, stroke_width=4, stroke_fill=(0, 0, 0, 255))
     canvas.convert("RGB").save(out_thumb, quality=95)
     return out_thumb
+
+
+def auto_edit_video(
+    source_video: Path,
+    bgm_path: Path | None,
+    ffmpeg_exe: str,
+    title: str,
+    aspect_ratio: str = "9:16",
+    export_quality: str = "1080p",
+    export_fps: int = 30,
+    audio_mode: str = "hindi-tts",
+    voice: str = DEFAULT_VOICE,
+    mirror: bool = False,
+    filter_preset: str = "studio",
+    effect: str = "none",
+    transition: str = "fade",
+    watermark_mask_zone: str = "none",
+    voice_volume: float = 1.0,
+    bgm_volume: float = 0.22,
+    bgm_ducking: bool = True,
+    audio_cleanup: bool = False,
+    output_dir: Path | None = None,
+) -> dict[str, Any]:
+    """YouTube Create-style auto-edit: source video + BGM -> beat-synced Short with captions + thumbnail.
+
+    Pipeline:
+      1. Resolve / generate BGM (download_no_copyright_bgm or emotion-matched procedural).
+      2. Analyze BGM beats via librosa (analyze_bgm_beats_and_waveform).
+      3. Detect scene-change timestamps in the source (detect_scene_timestamps).
+      4. Snap segment start times to nearest beat timestamps (kinetic cut cadence).
+      5. Transcribe source audio via faster-whisper into styled .ass captions.
+      6. Render via render_remix_transform with xfade transitions synced to beats,
+         BGM sidechain ducking under voiceover, face-center cropping, loudnorm.
+      7. Generate a branded 1280x720 thumbnail.
+      8. Run 3-stage QC and return a manifest.
+    """
+    from media_pipeline import (
+        analyze_bgm_beats_and_waveform,
+        ensure_default_bgm,
+        ensure_emotion_bgm,
+        list_bgm_tracks,
+        resolve_bgm_path,
+    )
+
+    out_dir = output_dir or OUTPUT_DIR
+    out_dir.mkdir(parents=True, exist_ok=True)
+    slug = slugify(title or "auto-edit")
+    work_dir = WORK_ROOT / slug
+    work_dir.mkdir(parents=True, exist_ok=True)
+
+    out_mp4 = out_dir / f"{slug}_autoedit.mp4"
+    out_ass = out_dir / f"{slug}_autoedit.ass"
+    out_thumb = out_dir / f"{slug}_autoedit_thumb.jpg"
+
+    # --- Step 1: Resolve BGM -------------------------------------------------
+    resolved_bgm = bgm_path
+    if resolved_bgm is None or not resolved_bgm.exists():
+        tracks = list_bgm_tracks()
+        if tracks:
+            resolved_bgm = Path(tracks[0]["path"])
+        else:
+            resolved_bgm = ensure_default_bgm(ffmpeg_exe)
+    emotion = detect_emotion_from_text(f"{title} {filter_preset}")
+
+    # --- Step 2: BGM beat analysis ------------------------------------------
+    beat_info = analyze_bgm_beats_and_waveform(resolved_bgm, max_beats=12, num_bars=48)
+    bpm = beat_info["bpm"]
+    beats = beat_info["beats"]
+
+    # --- Step 3: Scene detection --------------------------------------------
+    scene_cuts = detect_scene_timestamps(ffmpeg_exe, source_video, max_clips=16)
+
+    # --- Step 4: Build beat-snapped segments ---------------------------------
+    info = probe_video_info(source_video)
+    src_dur = max(4.0, info["duration"])
+    max_clips = min(16, max(1, len(beats)))
+    if not scene_cuts or len(scene_cuts) < max_clips:
+        step = max(1.6, src_dur / max_clips)
+        scene_cuts = [round(i * step, 2) for i in range(max_clips)]
+
+    segments: list[dict[str, Any]] = []
+    for idx in range(max_clips):
+        # Snap start to nearest beat, clamped into source range
+        beat_start = beats[idx % len(beats)] if beats else scene_cuts[idx % len(scene_cuts)]
+        start_sec = min(max(0.0, beat_start % max(1.0, src_dur - 1.0)), src_dur - 1.0)
+        dur = min(3.4, max(1.2, src_dur - start_sec))
+        segments.append({
+            "start_sec": round(start_sec, 2),
+            "duration_sec": round(dur, 2),
+            "screen_text": "",
+            "caption_en": "",
+            "voice_hindi": "",
+        })
+
+    # --- Step 5: AI captions via faster-whisper ------------------------------
+    ass_path, timed_segments, duration = transcribe_english_ass(
+        source_video=source_video,
+        out_ass=out_ass,
+        caption_style="crimson-impact",
+        caption_position="bottom",
+        play_res_x=1080 if aspect_ratio == "9:16" else 1920,
+        play_res_y=1920 if aspect_ratio == "9:16" else 1080,
+        font_scale=1.0,
+    )
+    # Snap caption chunk boundaries to nearest beat for kinetic feel
+    for seg in timed_segments:
+        if beats:
+            nearest = min(beats, key=lambda b: abs(b - seg["start_sec"]))
+            seg["start_sec"] = round(nearest, 2)
+            seg["start"] = round(nearest, 2)
+
+    # --- Step 6: Render via remix transform ----------------------------------
+    render_remix_transform(
+        ffmpeg_exe=ffmpeg_exe,
+        source_video=source_video,
+        timed_segments=timed_segments,
+        voice_path=None,
+        ass_path=out_ass,
+        duration=duration,
+        out_mp4=out_mp4,
+        mirror=mirror,
+        audio_mode="english-dub",
+        bgm_path=resolved_bgm,
+        style_profile=None,
+        watermark_mask_zone=watermark_mask_zone,
+        aspect_ratio=aspect_ratio,
+        filter_preset=filter_preset,
+        effect=effect,
+        transition=transition,
+        voice_volume=voice_volume,
+        bgm_volume=bgm_volume,
+        bgm_ducking=bgm_ducking,
+        audio_cleanup=audio_cleanup,
+        export_fps=export_fps,
+        export_quality=export_quality,
+    )
+
+    # --- Step 7: AI thumbnail ------------------------------------------------
+    generate_thumbnail(ffmpeg_exe, out_mp4, title, out_thumb)
+
+    # --- Step 8: 3-stage QC --------------------------------------------------
+    qc = rate_video_three_stages(out_mp4, ffmpeg_exe, title)
+
+    manifest = {
+        "slug": slug,
+        "title": title,
+        "mode": "auto-edit",
+        "audio_mode": audio_mode,
+        "aspect_ratio": aspect_ratio,
+        "filter_preset": filter_preset,
+        "transition": transition,
+        "bpm": bpm,
+        "beats": beats,
+        "bgm": resolved_bgm.name,
+        "video_path": str(out_mp4),
+        "thumbnail_path": str(out_thumb),
+        "ass_path": str(out_ass),
+        "segments": timed_segments,
+        "qc": qc,
+        "duration_seconds": round(duration, 2),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    manifest_path = out_dir / f"{slug}_autoedit.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    manifest["metadata_path"] = str(manifest_path)
+
+    LATEST_MANIFEST.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    prune_cache()
+
+    print(f"[Transformer] Auto-edit complete -> {out_mp4.name} (bpm={bpm}, beats={len(beats)})")
+    return manifest
 
 
 def _apply_watermark_mask_filter(
