@@ -20,6 +20,8 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +34,7 @@ from app_paths import BUNDLE_DIR, REPO_ROOT, resolve_style_asset
 
 STYLE_DIR = REPO_ROOT / "STYLE refrence"
 BGM_DIR = STYLE_DIR / "bgm"
+SAFE_BGM_DIR = BGM_DIR / "safe"
 LEGACY_BGM = STYLE_DIR / "bgm.mp3"
 CACHE_DIR = REPO_ROOT / "cache"
 BGM_CACHE_PATH = CACHE_DIR / "bgm_beats_cache.json"
@@ -739,15 +742,103 @@ def get_ffmpeg_drawtext_font() -> str:
 
 
 def list_bgm_tracks() -> list[dict[str, str]]:
-    """List available BGM audio files in STYLE refrence/bgm/ and STYLE refrence/bgm.mp3."""
+    """List available BGM audio files in STYLE refrence/bgm/, its safe/ subfolder, and STYLE refrence/bgm.mp3."""
     BGM_DIR.mkdir(parents=True, exist_ok=True)
+    SAFE_BGM_DIR.mkdir(parents=True, exist_ok=True)
     tracks: list[dict[str, str]] = []
     if LEGACY_BGM.exists():
         tracks.append({"name": LEGACY_BGM.name, "path": str(LEGACY_BGM)})
     for p in sorted(BGM_DIR.iterdir()):
         if p.is_file() and p.suffix.lower() in {".mp3", ".wav", ".m4a"}:
             tracks.append({"name": p.name, "path": str(p)})
+    for p in sorted(SAFE_BGM_DIR.iterdir()):
+        if p.is_file() and p.suffix.lower() in {".mp3", ".wav", ".m4a"}:
+            tracks.append({"name": f"[safe] {p.name}", "path": str(p)})
     return tracks
+
+
+def download_no_copyright_bgm(url: str, ffmpeg_exe: str) -> dict[str, Any]:
+    """Download audio from a 'No-Copyright' music URL and save it into STYLE refrence/bgm/safe/.
+
+    Uses yt-dlp to fetch only the best audio stream and remux to MP3 so it can be mixed
+    under your Hindi/English voiceover without triggering Content ID on your channel.
+    Returns a dict with the saved track's path, name, duration (if probeable), and source URL.
+    """
+    SAFE_BGM_DIR.mkdir(parents=True, exist_ok=True)
+    out_tmpl = str(SAFE_BGM_DIR / "%(id)s.%(ext)s")
+
+    base_cmd = [
+        sys.executable, "-m", "yt_dlp",
+        "--ffmpeg-location", ffmpeg_exe,
+        "--no-playlist",
+        "-x", "--audio-format", "mp3", "--audio-quality", "192k",
+        "-o", out_tmpl,
+    ]
+    cookies_file = os.environ.get("YTDLP_COOKIES_FILE", "").strip()
+    cookies_browser = os.environ.get("YTDLP_COOKIES_BROWSER", "").strip()
+    if cookies_file and Path(cookies_file).exists():
+        base_cmd.extend(["--cookies", cookies_file])
+    elif cookies_browser:
+        base_cmd.extend(["--cookies-from-browser", cookies_browser])
+
+    # Best-effort fetch of the source title for user-facing logging
+    extracted_title = ""
+    try:
+        meta_res = subprocess.run(
+            [*base_cmd, "--skip-download", "--print", "%(title)s", url],
+            capture_output=True, text=True, timeout=30,
+        )
+        if meta_res.returncode == 0 and meta_res.stdout.strip():
+            extracted_title = meta_res.stdout.strip().splitlines()[-1][:120]
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    last_err = ""
+    for attempt in range(1, 4):
+        try:
+            res = subprocess.run(
+                [*base_cmd, "--print", "after_move:filepath", url],
+                check=True, capture_output=True, text=True, timeout=180,
+            )
+            lines = [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
+            if not lines:
+                raise RuntimeError(f"yt-dlp returned no output path for {url}")
+            out_mp3 = Path(lines[-1])
+            if not out_mp3.exists():
+                raise FileNotFoundError(f"Downloaded BGM missing: {out_mp3}")
+
+            # Probe duration if possible (report-friendly, non-fatal)
+            duration = 0.0
+            try:
+                with av.open(str(out_mp3)) as container:
+                    duration = float(container.duration / av.time_base) if container.duration else 0.0
+            except Exception:
+                duration = 0.0
+
+            print(f"[MediaPipeline] Downloaded no-copyright BGM -> {out_mp3.name} ({duration:.1f}s)")
+            return {
+                "ok": True,
+                "path": str(out_mp3),
+                "name": out_mp3.name,
+                "duration": round(duration, 2),
+                "url": url,
+                "title": extracted_title or out_mp3.stem,
+            }
+        except subprocess.CalledProcessError as exc:
+            last_err = (exc.stderr or exc.stdout or str(exc)).strip()
+        except Exception as exc:
+            last_err = str(exc)
+        if attempt < 3:
+            wait_s = 2 ** attempt
+            print(f"[MediaPipeline] BGM download attempt {attempt}/3 failed; retrying in {wait_s}s...")
+            time.sleep(wait_s)
+
+    return {
+        "ok": False,
+        "error": f"Failed to download no-copyright BGM after 3 attempts: {last_err}\n"
+        "Tip: Set YTDLP_COOKIES_BROWSER=edge (or chrome) in .env for private/rate-limited sources.",
+    }
+
 
 
 def ensure_default_bgm(ffmpeg_exe: str) -> Path:
