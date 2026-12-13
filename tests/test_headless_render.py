@@ -138,6 +138,108 @@ class HeadlessRenderContractTests(unittest.TestCase):
 
             self.assertEqual(manifest["assets"][0]["assetType"], "audio")
 
+    def test_only_exact_local_generators_and_template_are_auto_verified(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            image = root / "manga_1.png"
+            soundtrack = root / "ambient_dark_auto.mp3"
+            voice = root / "voice.mp3"
+            for path in (image, soundtrack, voice):
+                path.touch()
+
+            manifest = build_rights_manifest(
+                [image, soundtrack, voice],
+                [
+                    {
+                        "filename": image.name,
+                        "assetType": "image",
+                        "sourceProvider": "ZeroManaHQ procedural art",
+                        "model": "procedural-manga-frame-v1",
+                        "originalUrl": "local://procedural_art.py#create_procedural_manga_frame",
+                    },
+                    {
+                        "filename": soundtrack.name,
+                        "assetType": "audio",
+                        "sourceProvider": "FFmpeg lavfi",
+                        "model": "procedural sine-wave soundtrack",
+                        "originalUrl": "local://soundtrack/ambient_dark_auto.mp3",
+                        "sourceCode": "local://media_pipeline.py#ensure_default_bgm",
+                    },
+                    {
+                        "filename": voice.name,
+                        "assetType": "voiceover",
+                        "sourceProvider": "Microsoft Edge TTS",
+                        "model": "hi-IN-MadhurNeural",
+                        "originalUrl": "service://microsoft-edge-tts",
+                        "termsUrl": "https://www.microsoft.com/en-us/servicesagreement/",
+                    },
+                ],
+                "2026-01-01",
+                "hermes_viral_template",
+            )
+            assets = {asset["filename"]: asset for asset in manifest["assets"]}
+
+            self.assertEqual(assets[image.name]["verificationStatus"], "verified")
+            self.assertEqual(assets[image.name]["ownershipCategory"], "generated_with_documented_rights")
+            self.assertEqual(assets[soundtrack.name]["verificationStatus"], "verified")
+            self.assertEqual(assets[voice.name]["verificationStatus"], "unverified")
+            self.assertEqual(assets[voice.name]["termsUrl"], "https://www.microsoft.com/en-us/servicesagreement/")
+            self.assertEqual(manifest["scriptGeneration"]["verificationStatus"], "verified")
+            self.assertEqual(manifest["verificationStatus"], "review_required")
+
+    def test_verified_sources_do_not_receive_a_generic_rights_blocker(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            image = root / "manga_1.png"
+            video = root / "short.mp4"
+            image.touch()
+            video.touch()
+            provenance = [{
+                "filename": image.name,
+                "assetType": "image",
+                "sourceProvider": "ZeroManaHQ procedural art",
+                "model": "procedural-manga-frame-v1",
+                "originalUrl": "local://procedural_art.py#create_procedural_manga_frame",
+            }]
+            rights = build_rights_manifest(
+                [image],
+                provenance,
+                "2026-01-01",
+                "hermes_viral_template",
+            )
+            rights["verificationStatus"] = "verified"
+
+            report = build_review_report(
+                {"asset_provenance": provenance},
+                {"technical": {}},
+                {},
+                video,
+                rights,
+            )
+
+            self.assertEqual(report["rightsBlockers"], [])
+
+    def test_unmatched_procedural_provenance_does_not_auto_verify(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image = Path(temp_dir) / "panel.png"
+            image.touch()
+
+            manifest = build_rights_manifest(
+                [image],
+                [{
+                    "filename": image.name,
+                    "assetType": "image",
+                    "sourceProvider": "ZeroManaHQ procedural art",
+                    "model": "unrecognized-model",
+                    "originalUrl": "local://procedural_art.py#create_procedural_manga_frame",
+                }],
+                "2026-01-01",
+                "hermes_viral_template",
+            )
+
+            self.assertEqual(manifest["assets"][0]["verificationStatus"], "unverified")
+            self.assertEqual(manifest["verificationStatus"], "review_required")
+
     def test_rights_manifest_fails_closed_when_provenance_is_missing(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             image = Path(temp_dir) / "panel.png"

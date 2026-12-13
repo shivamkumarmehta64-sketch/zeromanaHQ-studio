@@ -32,6 +32,7 @@ import imageio_ffmpeg
 import requests
 
 from app_paths import BUNDLE_DIR, REPO_ROOT, resolve_style_asset
+from caption_alignment import align_spoken_words
 from google_auth import load_dotenv_file
 from media_pipeline import (
     apply_sticker_badge_filter,
@@ -478,6 +479,7 @@ async def _synthesize_segment_tts(
                             "text": str(chunk.get("text", "")).strip(),
                             "start": offset_s,
                             "end": offset_s + max(0.15, dur_s),
+                            "timing_source": "edge-tts-word-boundary",
                         })
 
                 if audio_chunks:
@@ -492,6 +494,7 @@ async def _synthesize_segment_tts(
                             "originalUrl": "service://microsoft-edge-tts",
                             "licenceName": "Rights review required",
                             "licenceUrl": "",
+                            "termsUrl": "https://www.microsoft.com/en-us/servicesagreement/",
                             "verificationStatus": "unverified",
                         },
                     )
@@ -555,6 +558,7 @@ async def _synthesize_segment_tts(
             "originalUrl": f"service://{provider.lower().replace(' ', '-')}",
             "licenceName": "Rights review required",
             "licenceUrl": "",
+            "termsUrl": "https://policies.google.com/terms" if provider == "gTTS" else "",
             "verificationStatus": "unverified",
         },
     )
@@ -562,7 +566,12 @@ async def _synthesize_segment_tts(
     words = text.split()
     step = dur / max(1, len(words))
     return [
-        {"text": w, "start": i * step, "end": (i + 1) * step}
+        {
+            "text": w,
+            "start": i * step,
+            "end": (i + 1) * step,
+            "timing_source": "script-proportional",
+        }
         for i, w in enumerate(words)
     ]
 
@@ -575,6 +584,7 @@ def write_ass_subtitles(
     play_res_x: int = 1080,
     play_res_y: int = 1920,
     font_scale: float = 1.0,
+    font_override: str | None = None,
 ) -> None:
     """Write styled .ass subtitles calibrated for aspect ratio and YouTube Create presets."""
     write_styled_ass(
@@ -585,6 +595,7 @@ def write_ass_subtitles(
         play_res_x=play_res_x,
         play_res_y=play_res_y,
         font_scale=font_scale,
+        font_override=font_override,
         style_name="ZeroManaImpact",
     )
 
@@ -636,7 +647,7 @@ def generate_hindi_voice_and_ass(
     work_dir: Path,
     ffmpeg_exe: str,
     caption_style: str = "crimson-impact",
-    caption_position: str = "auto",
+    caption_position: str = "bottom",
     play_res_x: int = 1080,
     play_res_y: int = 1920,
     font_scale: float = 1.0,
@@ -671,17 +682,21 @@ def generate_hindi_voice_and_ass(
         cursor = seg_end
 
         seg_mp3s.append(seg_mp3)
+        word_cues, caption_timing_source = align_spoken_words(
+            spoken_text,
+            seg_start,
+            seg_end,
+            word_events,
+        )
         timed_segments.append({
             **seg,
             "actual_start_sec": round(seg_start, 3),
             "actual_end_sec": round(seg_end, 3),
             "duration_sec": round(float(seg.get("duration_sec") or seg_dur), 3) if seg.get("lock_duration") else round(seg_dur, 3),
-            "word_count": len(word_events),
+            "word_count": len(word_cues),
+            "caption_timing_source": caption_timing_source,
         })
-
-        screen_text = seg.get("screen_text") or seg.get("caption") or ""
-        if screen_text:
-            cues.extend(split_segment_words_to_cues(screen_text, seg_start, seg_end))
+        cues.extend(word_cues)
 
     voice_path = work_dir / "voice.mp3"
     concat_list = work_dir / "voice_concat.txt"
@@ -720,6 +735,7 @@ def generate_hindi_voice_and_ass(
         play_res_x=play_res_x,
         play_res_y=play_res_y,
         font_scale=font_scale,
+        font_override="DejaVu Sans",
     )
     print(f"[Hermes][Step 3] Synthesized Hindi TTS ({voice}, {DEFAULT_RATE}, {DEFAULT_PITCH}) -> {total_duration:.2f}s")
     return voice_path, ass_path, timed_segments, total_duration
@@ -1106,7 +1122,7 @@ def run_hermes(
 
     image_paths = generate_manga_images(package["segments"], style, work_dir, ffmpeg_exe)
     caption_style = str(sb.get("caption_style", "crimson-impact"))
-    caption_position = str(sb.get("caption_position", "auto"))
+    caption_position = str(sb.get("caption_position", "bottom"))
     font_scale = float(sb.get("font_scale", 1.0))
     audio_mode = str(sb.get("audio_mode", "hindi-tts"))
     custom_vo = str(sb.get("custom_voiceover_path", "")).strip()
@@ -1153,12 +1169,14 @@ def run_hermes(
         providers = sorted({str(record.get("sourceProvider") or "unrecorded-provider") for record in voice_records})
         models = sorted({str(record.get("model") or "unrecorded-model") for record in voice_records})
         source_uris = sorted({str(record.get("originalUrl") or "") for record in voice_records if record.get("originalUrl")})
+        terms_urls = sorted({str(record.get("termsUrl") or "") for record in voice_records if record.get("termsUrl")})
         voice_record = {
             "filename": voice_path.name,
             "assetType": "voiceover",
             "sourceProvider": ", ".join(providers) if providers else "unrecorded-provider",
             "model": ", ".join(models) if models else "unrecorded-model",
             "originalUrl": "; ".join(source_uris) or "local://voiceover-provider-unrecorded",
+            "termsUrl": "; ".join(terms_urls),
             "licenceName": "Rights review required",
             "licenceUrl": "",
             "verificationStatus": "unverified",
@@ -1174,6 +1192,13 @@ def run_hermes(
             "bgm_sad_emotional.mp3",
             "bgm_dark_aura.mp3",
         }
+        source_code = (
+            "local://media_pipeline.py#ensure_default_bgm"
+            if bgm_path.name == "ambient_dark_auto.mp3"
+            else "local://media_pipeline.py#ensure_emotion_bgm"
+            if generated_bgm
+            else f"local://owner-provided-soundtrack/{bgm_path.name}"
+        )
         provenance_records.append(
             {
                 "filename": bgm_path.name,
@@ -1181,6 +1206,7 @@ def run_hermes(
                 "sourceProvider": "FFmpeg lavfi" if generated_bgm else "local project asset",
                 "model": "procedural sine-wave soundtrack" if generated_bgm else "owner-provided soundtrack",
                 "originalUrl": f"local://soundtrack/{bgm_path.name}",
+                "sourceCode": source_code,
                 "licenceName": "Rights review required",
                 "licenceUrl": "",
                 "verificationStatus": "unverified",
@@ -1226,6 +1252,7 @@ def run_hermes(
         "style": style,
         "source": package["source"],
         "script_provenance": package["source"],
+        "caption_language": "hi",
         "segments": timed_segments,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
