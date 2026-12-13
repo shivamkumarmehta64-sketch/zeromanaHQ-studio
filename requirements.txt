@@ -11,6 +11,7 @@ gTTS>=2.5.0
 imageio-ffmpeg>=0.6.0
 librosa>=0.10.2
 opencv-python-headless>=4.10.0
+Pillow>=10.0
 pywebview>=5.0.0
 requests>=2.32.0
 scenedetect>=0.6.4

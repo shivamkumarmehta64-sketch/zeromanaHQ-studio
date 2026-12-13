@@ -13,44 +13,41 @@ from typing import Any
 
 def build_rights_manifest(
     asset_paths: list[Path],
-    provider: str,
+    provenance_records: list[dict[str, Any]],
     verification_date: str,
 ) -> dict[str, Any]:
     """Keep provenance explicit; generated assets remain blocked until rights are verified."""
-    assets = [
-        {
+    records_by_filename = {
+        str(record.get("filename")): record
+        for record in provenance_records
+        if isinstance(record, dict) and record.get("filename")
+    }
+    assets = []
+    for path in asset_paths:
+        if not path.is_file():
+            continue
+        record = records_by_filename.get(path.name, {})
+        asset_type = record.get("assetType")
+        if asset_type == "voiceover":
+            asset_type = "audio"
+        assets.append({
             "filename": path.name,
-            "originalUrl": f"generated://zeromanahq/{path.name}",
-            "sourceProvider": provider or "unrecorded-provider",
-            "assetType": "voiceover" if "voice" in path.name.lower() else "image",
+            "originalUrl": record.get("originalUrl") or f"generated://zeromanahq/{path.name}",
+            "sourceProvider": record.get("sourceProvider") or "unrecorded-provider",
+            "model": record.get("model") or "unrecorded-model",
+            "assetType": asset_type or (
+                "voiceover" if "voice" in path.name.lower() else "audio" if path.suffix.lower() in {".mp3", ".wav", ".m4a"} else "image"
+            ),
             "ownershipCategory": "unverified",
-            "licenceName": "Rights review required",
-            "licenceUrl": "",
+            "licenceName": record.get("licenceName") or "Rights review required",
+            "licenceUrl": record.get("licenceUrl") or "",
             "attributionRequired": False,
             "attributionText": "",
             "verificationDate": verification_date,
             "verificationStatus": "unverified",
-        }
-        for path in asset_paths
-        if path.is_file()
-    ]
-    assets.append(
-        {
-            "filename": "embedded-audio-and-other-render-assets",
-            "originalUrl": "generated://zeromanahq/render",
-            "sourceProvider": "renderer-provenance-incomplete",
-            "assetType": "audio",
-            "ownershipCategory": "unverified",
-            "licenceName": "Rights review required",
-            "licenceUrl": "",
-            "attributionRequired": False,
-            "attributionText": "",
-            "verificationDate": verification_date,
-            "verificationStatus": "unverified",
-        }
-    )
+        })
     return {
-        "version": 1,
+        "version": 2,
         "verificationStatus": "review_required",
         "assets": assets,
     }
@@ -64,7 +61,19 @@ def build_review_report(
 ) -> dict[str, Any]:
     technical = qc.get("technical") or {}
     voice_path = Path(str(manifest.get("voice_path") or ""))
-    has_voiceover = voice_path.is_file() and bool(technical.get("has_audio"))
+    provenance_records = manifest.get("asset_provenance")
+    if not isinstance(provenance_records, list):
+        provenance_records = []
+    voice_providers = {
+        str(record.get("sourceProvider") or "").lower()
+        for record in provenance_records
+        if isinstance(record, dict) and record.get("assetType") == "voiceover"
+    }
+    has_speech_provenance = any(
+        provider and "silence" not in provider and "unrecorded" not in provider
+        for provider in voice_providers
+    )
+    has_voiceover = voice_path.is_file() and bool(technical.get("has_audio")) and has_speech_provenance
     duration = float(technical.get("duration") or 0)
     score = round(float(qc.get("overall_score") or 0) * 10, 1)
     technical_passed = (
@@ -89,7 +98,13 @@ def build_review_report(
         "criticScore": score,
         "technicalIssues": [] if technical_passed else ["Render did not satisfy technical/QC requirements."],
         "rightsStatus": "review_required",
-        "rightsBlockers": ["Verify provider/model, voice, and soundtrack terms before any upload."],
+        "rightsBlockers": [
+            f"Verify rights for {record.get('filename', 'render asset')} "
+            f"({record.get('sourceProvider', 'provider not recorded')}; "
+            f"{record.get('model', 'model not recorded')})."
+            for record in provenance_records
+            if isinstance(record, dict)
+        ] or ["Verify provider/model, voice, and soundtrack terms before any upload."],
         "renderer": "zeromanaHQ-studio",
         "reviewedAt": datetime.now(timezone.utc).isoformat(),
     }
@@ -146,6 +161,9 @@ def main() -> int:
     voice_source = Path(str(result.get("voice_path") or ""))
     if voice_source.is_file():
         source_assets.append(voice_source)
+    bgm_source = Path(str(result.get("bgm_path") or ""))
+    if bgm_source.is_file():
+        source_assets.append(bgm_source)
     assets_dir = output_dir / "assets"
     assets_dir.mkdir(exist_ok=True)
     for source in source_assets:
@@ -157,9 +175,10 @@ def main() -> int:
     report = build_review_report(result, qc, metadata, video_path)
     rights_manifest = build_rights_manifest(
         source_assets,
-        "renderer-provider-not-recorded",
+        result.get("asset_provenance", []) if isinstance(result.get("asset_provenance"), list) else [],
         datetime.now(timezone.utc).date().isoformat(),
     )
+    rights_manifest["scriptGenerationProvider"] = str(result.get("script_provenance") or "unrecorded")
 
     (output_dir / "review-report.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False) + "\n",

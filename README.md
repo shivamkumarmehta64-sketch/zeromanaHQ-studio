@@ -60,9 +60,12 @@ python headless_render.py \
 The runner needs Python 3.11, FFmpeg, and the dependencies in `requirements.txt`.
 Set `GEMINI_API_KEY`, `CF_ACCOUNT_ID`, and `CF_API_TOKEN` only when using those
 optional free-tier inference providers. Provider quotas and terms can change.
-The adapter marks asset rights as `review_required`; inspect and verify actual
-provider/model, voice, soundtrack, and source terms before any upload. A quality
-score is not copyright clearance.
+The adapter records the actual image provider/model, TTS provider/voice, and
+soundtrack source in `renderer-manifest.json` and `asset-rights-manifest.json`.
+Every asset remains `unverified` and `review_required`: provider provenance is
+not license evidence or copyright clearance. Review each source's applicable
+terms before any upload. The procedural CPU image fallback is original
+programmatic artwork, not a licensed character or a substitute for rights review.
 
 ## Antigravity licensed-source workflow
 
