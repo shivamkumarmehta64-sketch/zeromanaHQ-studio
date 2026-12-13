@@ -15,6 +15,7 @@ def build_rights_manifest(
     asset_paths: list[Path],
     provenance_records: list[dict[str, Any]],
     verification_date: str,
+    script_provider: str = "unrecorded",
 ) -> dict[str, Any]:
     """Keep provenance explicit; generated assets remain blocked until rights are verified."""
     records_by_filename = {
@@ -49,6 +50,7 @@ def build_rights_manifest(
     return {
         "version": 2,
         "verificationStatus": "review_required",
+        "scriptGenerationProvider": script_provider,
         "assets": assets,
     }
 
@@ -177,8 +179,8 @@ def main() -> int:
         source_assets,
         result.get("asset_provenance", []) if isinstance(result.get("asset_provenance"), list) else [],
         datetime.now(timezone.utc).date().isoformat(),
+        str(result.get("script_provenance") or "unrecorded"),
     )
-    rights_manifest["scriptGenerationProvider"] = str(result.get("script_provenance") or "unrecorded")
 
     (output_dir / "review-report.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False) + "\n",

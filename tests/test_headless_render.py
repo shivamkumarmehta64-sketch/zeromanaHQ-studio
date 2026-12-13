@@ -113,9 +113,11 @@ class HeadlessRenderContractTests(unittest.TestCase):
                     "licenceName": "Rights review required",
                 }],
                 "2026-01-01",
+                "gemini:gemini-flash-latest",
             )
 
             self.assertEqual(manifest["verificationStatus"], "review_required")
+            self.assertEqual(manifest["scriptGenerationProvider"], "gemini:gemini-flash-latest")
             self.assertTrue(manifest["assets"])
             self.assertTrue(all(asset["verificationStatus"] == "unverified" for asset in manifest["assets"]))
             self.assertTrue(all(asset["licenceName"] == "Rights review required" for asset in manifest["assets"]))

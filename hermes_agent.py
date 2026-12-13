@@ -1237,6 +1237,7 @@ def run_hermes(
         "slug": slug,
         "topic": topic,
         "style": style,
+        "script_provenance": package["source"],
         "title": meta_payload["title"],
         "duration_seconds": round(duration, 2),
         "script_path": str(script_json_path),
