@@ -43,6 +43,27 @@ The standard OAuth profile grants Google Drive file access and YouTube uploads.
 The separate `studio` profile grants live YouTube management and Analytics access.
 You can authorize the Studio profile later from **Settings → Authorize Studio + Analytics**.
 
+## Headless GitHub Actions renderer
+
+`headless_render.py` provides a non-interactive adapter for the ZENKURO Shorts
+orchestrator. It renders a vertical MP4, thumbnail, technical/QC report, and
+asset-provenance manifest without invoking this repository's Drive or YouTube
+uploaders:
+
+```bash
+python headless_render.py \
+  --topic "Asta's turning point" \
+  --style dark-anime-motivation \
+  --output-dir ../output
+```
+
+The runner needs Python 3.11, FFmpeg, and the dependencies in `requirements.txt`.
+Set `GEMINI_API_KEY`, `CF_ACCOUNT_ID`, and `CF_API_TOKEN` only when using those
+optional free-tier inference providers. Provider quotas and terms can change.
+The adapter marks asset rights as `review_required`; inspect and verify actual
+provider/model, voice, soundtrack, and source terms before any upload. A quality
+score is not copyright clearance.
+
 ## Antigravity licensed-source workflow
 
 The Antigravity CLI can inspect channel analytics, create a vertical edit with AI-generated metadata, and optionally stage it as a **private** YouTube upload. Confirm that you own or have permission to use every included video and audio element before processing. The workflow preserves source framing and adds source attribution; it does not remove creator watermarks or promise that a video will avoid a claim.

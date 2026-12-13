@@ -40,14 +40,13 @@ on:
         default: "auto"
         type: string
       privacy:
-        description: "YouTube Upload Privacy"
+        description: "YouTube staging visibility (public release is handled by the ZENKURO approval workflow)"
         required: true
         default: "private"
         type: choice
         options:
           - private
           - unlisted
-          - public
 
 jobs:
   cloud-studio:
