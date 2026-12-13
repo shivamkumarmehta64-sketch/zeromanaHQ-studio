@@ -167,6 +167,7 @@ def build_ass_header(
     play_res_y: int = 1920,
     font_scale: float = 1.0,
     style_name: str = "ZeroManaImpact",
+    font_override: str | None = None,
 ) -> str:
     """Build an ASS header calibrated for aspect ratio, style preset, and safe zone."""
     preset = CAPTION_PRESETS.get(caption_style, CAPTION_PRESETS["crimson-impact"])
@@ -179,6 +180,7 @@ def build_ass_header(
     pos = (caption_position or "auto").strip().lower()
     if pos == "auto":
         pos = preset["default_pos"]
+    font_name = font_override or preset["font"]
 
     if pos == "top":
         alignment = 8
@@ -202,7 +204,7 @@ def build_ass_header(
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        f"Style: {style_name},{preset['font']},{font_size},{preset['primary']},&H000000FF,"
+        f"Style: {style_name},{font_name},{font_size},{preset['primary']},&H000000FF,"
         f"{preset['outline']},{preset['back']},-1,0,0,0,100,100,1,0,{preset['border_style']},"
         f"{preset['outline_w']},{preset['shadow']},{alignment},56,56,{margin_v},1\n\n"
         "[Events]\n"
@@ -220,6 +222,7 @@ def write_styled_ass(
     font_scale: float = 1.0,
     fade_ms: int = 0,
     style_name: str = "ZeroManaImpact",
+    font_override: str | None = None,
 ) -> None:
     """Write an .ass subtitle file using any YouTube Create caption preset."""
     header = build_ass_header(
@@ -229,6 +232,7 @@ def write_styled_ass(
         play_res_y=play_res_y,
         font_scale=font_scale,
         style_name=style_name,
+        font_override=font_override,
     )
     lines = [header]
     fad_tag = f"{{\\fad({fade_ms},{fade_ms})}}" if fade_ms > 0 else ""

@@ -60,9 +60,24 @@ python headless_render.py \
 The runner needs Python 3.11, FFmpeg, and the dependencies in `requirements.txt`.
 Set `GEMINI_API_KEY`, `CF_ACCOUNT_ID`, and `CF_API_TOKEN` only when using those
 optional free-tier inference providers. Provider quotas and terms can change.
-The adapter marks asset rights as `review_required`; inspect and verify actual
-provider/model, voice, soundtrack, and source terms before any upload. A quality
-score is not copyright clearance.
+The adapter records the actual image provider/model, TTS provider/voice, and
+soundtrack source in `renderer-manifest.json` and `asset-rights-manifest.json`.
+Only exact, repository-backed local generators are marked verified:
+`ZeroManaHQ procedural art` with model `procedural-manga-frame-v1`,
+FFmpeg `lavfi` sine-wave soundtracks with a recognized `media_pipeline.py`
+generator reference, and the `hermes_viral_template` script template. Cloudflare
+or other remote model output, custom media, and all voice providers remain
+`unverified` until their specific rights are documented. Edge TTS is a remote
+Microsoft service; a free client or neural voice does not establish commercial
+rights to generated speech. Its service-terms URL is recorded for human review.
+The local artwork is original procedural art, not a licensed character or a
+substitute for rights review of any other source.
+
+Hindi subtitle cues use Edge TTS word boundaries only when they cover every
+spoken Hindi token; otherwise the Hindi script tokens are aligned proportionally
+across the segment's actual audio duration. Captions are exported in `.ass` with
+DejaVu Sans for Devanagari rendering. Review the rendered captions and voice
+timing in the artifact before approving publication.
 
 ## Antigravity licensed-source workflow
 
