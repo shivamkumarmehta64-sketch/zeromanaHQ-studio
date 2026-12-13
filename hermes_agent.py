@@ -1155,6 +1155,7 @@ def run_hermes(
         "script_path": str(script_json_path),
         "script_txt_path": str(script_txt_path),
         "ass_path": str(ass_path),
+        "ass_path": str(ass_path),
         "image_paths": [str(p) for p in image_paths],
         "voice_path": str(voice_path),
         "video_path": str(out_mp4),
