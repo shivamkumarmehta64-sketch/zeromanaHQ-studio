@@ -1,0 +1,78 @@
+{
+  "project": "ANIMATION STUDIO",
+  "version": "1.0-zenkuro",
+  "channel": "@ZenkuroAnime",
+  "pipeline": ["01 DIRECTOR", "02 WRITER", "03 DESIGN", "04 ANIMATE", "05 EDIT", "06 PUBLISH"],
+  "styleTemplate": {
+    "name": "Black Clover Action (measured 2026-12-15)",
+    "doc": "01-INPUT/style-reference/STYLE-black-clover-action.md",
+    "stats": "01-INPUT/style-reference/analysis-black-clover/style-stats.json",
+    "recipe": "One-move mid-action hook; kinetic push-in/whip camera synced to beats; dark grade + accent glow; wall-to-wall audio ≈-14 LUFS peaks -3dBTP no silences; minimal huge hook text; loopable end frame. Canvas adapted to 1080x1920 @30fps.",
+    "ownReferences": "01-INPUT/style-reference/my-shorts-lowest/ (3 lowest-viewed true-9:16 uploads) + channel-shorts-full.json (89 ranked)",
+    "secondary": {
+      "name": "Eminence in Shadow Lyric AMV (BEhElNvL7L0, STYLISH, 87K views)",
+      "doc": "01-INPUT/style-reference/STYLE-eminence-shadow-lyric.md",
+      "stats": "01-INPUT/style-reference/analysis-eminence-shadow/style-stats.json",
+      "recipe": "Caption-arc hook (1-3 word beat-synced phrases), dissolves not cuts, very dark violet grade, wall-to-wall bed normalized to -14 LUFS (source -7.95 LUFS clipping is an anti-pattern), loopable tail. Maps to new short_lyric_reveal variant."
+    }
+  },
+  "agents": [
+    {
+      "id": "01",
+      "role": "DIRECTOR",
+      "headline": "IT TURNS ONE IDEA INTO AN ENTIRE STORY.",
+      "checklist": ["Finds viral ideas", "Plans the story", "Creates episodes", "Sets the style", "Builds the pipeline"],
+      "impl": "bot/director.mjs",
+      "input": { "idea": "string (from roadmap blueprints or --idea)" },
+      "output": { "storyOutline": "idea → premise + arc", "episodes": ["EP.01 The Setup", "EP.02 The First Win", "EP.03 The Breakthrough"], "storyboard": ["SC.01 Problem", "SC.02 Build", "SC.03 Result"], "style": "Cinematic / Clean, 9:16 Shorts 1080x1920 @30fps" }
+    },
+    {
+      "id": "02",
+      "role": "WRITER",
+      "headline": "IT WRITES EVERY SCRIPT AND EVERY LINE OF DIALOGUE.",
+      "checklist": ["Writes the full script", "Creates dialogue", "Builds scene prompts", "Adds pacing & hooks", "Keeps a consistent tone"],
+      "impl": "bot/writer.mjs + bot/tts.ps1",
+      "scriptBreakdown": { "HOOK": "0-8s", "PROBLEM": "8-20s", "BUILD": "20-40s", "RESULT": "40-55s", "CTA": "55-60s" },
+      "output": { "script": "timed narrator lines per beat", "dialogue": ["CHARACTER 1/2 lines"], "scenePrompts": "per-scene visual prompts for Animator", "voice": "offline Windows TTS today; Kokoro upgrade path" }
+    },
+    {
+      "id": "03",
+      "role": "CHARACTER DESIGNER",
+      "headline": "SAME CHARACTER. EVERY SINGLE EPISODE.",
+      "checklist": ["Creates original characters", "Keeps a consistent look", "Generates multiple poses", "Builds expressions & styles", "Produces scene ready assets"],
+      "impl": "bot/character-designer.mjs",
+      "output": { "characterPack": "data/characters/zenkuro-host.json (turnaround, 10+ expressions, poses, outfits)", "promptExample": "Design a consistent 3D animated character for a YouTube series..." },
+      "rights": "Original characters only — no copyrighted anime stills."
+    },
+    {
+      "id": "04",
+      "role": "ANIMATOR",
+      "headline": "IT TURNS STATIC IMAGES INTO ANIMATED SCENES.",
+      "checklist": ["Turns designs into motion", "Creates scene animations", "Keeps characters consistent", "Adds camera movement", "Generates multiple shots"],
+      "impl": "bot/remotion/src/Short.tsx (scene-based composition)",
+      "controls": ["CAMERA MOVEMENT", "CHARACTER ACTION", "SCENE LAYERS", "LIGHTING & MOOD", "STYLE CONTROL"],
+      "output": { "scenes": "6-15s animated scenes, 1080x1920 @30fps (16:9 recap variant)" }
+    },
+    {
+      "id": "05",
+      "role": "EDITOR",
+      "headline": "IT PUTS THE ENTIRE VIDEO TOGETHER.",
+      "checklist": ["Combines all scenes", "Adds narration & voice", "Cuts & paces the video", "Adds captions & effects", "Color grades & exports"],
+      "impl": "bot/editor.mjs (ffmpeg mux + SRT)",
+      "settings": { "resolution": "1080p", "aspectRatio": "9:16 (Shorts)", "fps": 30, "style": "Cinematic / Clean", "lengthSec": [16, 22] },
+      "output": { "final": "out/<job>_final.mp4 + .srt captions + .json edit report" }
+    },
+    {
+      "id": "06",
+      "role": "PUBLISHER",
+      "headline": "ONE STUDIO. MULTIPLE FACELESS CHANNELS.",
+      "checklist": ["Exports final videos", "Posts to multiple platforms", "Schedules content (24/7)", "Tracks performance", "Scales winning formats"],
+      "impl": "bot/publisher.mjs + bot/drive-upload.mjs + data/publish-queue.json",
+      "flow": "FINAL VIDEO → SCHEDULE POST → POST TO PLATFORMS → TRACK RESULTS → REPEAT (24/7)",
+      "safety": "Cadence cap 0-2/day (hard 3). YouTube upload stays behind human youtube-public approval; Drive is proofing shelf. No bought views/subs.",
+      "output": { "packages": "per-platform title/description/tags JSON", "ledger": "data/performance-ledger.json (+2h/24h/48h/7d harvest slots)" }
+    }
+  ],
+  "exampleIdea": "A broke teen builds a business with AI",
+  "exampleCast": { "CHARACTER 1": "There's no way this works...", "CHARACTER 2": "It's AI. It does the hard part." }
+}

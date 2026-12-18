@@ -1,0 +1,213 @@
+{
+  "channel": "@ZenkuroAnime",
+  "baseline": {
+    "subscribers": 108,
+    "videos": 93,
+    "sampledShorts": 30,
+    "avgTitleLength": 91,
+    "avgHashtagsPerTitle": 5.1,
+    "hashtagSpamRatePct": 90
+  },
+  "ypp": {
+    "subscribers": 1000,
+    "watchHours12mo": 4000,
+    "shortsViews90d": 10000000,
+    "note": "Confirm in YouTube Studio > Earn; thresholds vary by country. Applies to main YPP; some regions have expanded early access."
+  },
+  "stages": [
+    {
+      "stage": "Stage 0 - Foundation",
+      "metric": "Clean titles, consistent preview->approve publishing",
+      "streams": [
+        "none yet — velocity building"
+      ],
+      "guardrail": "No monetization claims; fix hashtag spam and off-niche drift first"
+    },
+    {
+      "stage": "Stage 1 - Growth (to ~500 subs)",
+      "metric": "Community polls unlock; winners interviewed weekly",
+      "streams": [
+        "discovery only"
+      ],
+      "guardrail": "Rights audit before any outreach"
+    },
+    {
+      "stage": "Stage 2 - Eligibility sprint (1000 subs + hours OR Shorts views)",
+      "metric": "Apply to YPP after reused-content self-audit passes",
+      "streams": [
+        "ads (recaps)",
+        "Shorts feed revenue sharing",
+        "memberships/Supers after acceptance"
+      ],
+      "guardrail": "One reused-content rejection pauses roadmap — fix provenance first"
+    },
+    {
+      "stage": "Stage 3 - Monetized",
+      "metric": "Evergreen recap library + Shorts-to-recap funnel",
+      "streams": [
+        "ad revenue",
+        "memberships",
+        "fan funding"
+      ],
+      "guardrail": "No bought views/subs; eligibility tracked only via official APIs"
+    }
+  ],
+  "niche": {
+    "pillars": [
+      {
+        "name": "Core Anchor — Black Clover",
+        "sharePct": 45,
+        "examples": [
+          "Asta Anti-Magic / Devil Union",
+          "Yami Sukehiro",
+          "Mereoleona",
+          "Lucifero",
+          "Yuno Spirit Dive",
+          "Julius Novachrono"
+        ]
+      },
+      {
+        "name": "High-Velocity Pillars",
+        "sharePct": 35,
+        "examples": [
+          "Demon Slayer breathing forms",
+          "JJK: Gojo / Mahoraga / Toji",
+          "One Piece: Gear 5 / Emperors / Haki",
+          "Slime: Rimuru Great Sage / Demon Lord"
+        ],
+        "note": "User brief pillars; repo historically JJK/One Piece/Bleach — Bleach (Aizen) retained as secondary"
+      },
+      {
+        "name": "Breakout Seasonal",
+        "sharePct": 20,
+        "examples": [
+          "Solo Leveling",
+          "The Apothecary Diaries",
+          "Demon Slayer seasonal peaks",
+          "The Eminence in Shadow"
+        ]
+      }
+    ],
+    "hardBlock": [
+      "gaming",
+      "generic anime-girl compilations",
+      "unrelated trending material"
+    ],
+    "renderContract": {
+      "canvas": "1080x1920 @30fps Shorts",
+      "durationSec": [
+        16,
+        22
+      ],
+      "hookSec": [
+        0,
+        1.7
+      ],
+      "visualResetSec": [
+        2.2,
+        3.8
+      ],
+      "captionSafeZone": "x72-930 y230-1460 max28chars",
+      "titleMaxChars": 52,
+      "titleRule": "single trailing #Shorts",
+      "voiceChain": "Gemini TTS -> kokoro-onnx INT8 (repo doctrine; edge-tts only if user confirms switch)"
+    }
+  },
+  "blueprints": [
+    {
+      "rank": 1,
+      "series": "Black Clover",
+      "format": "9:16 Short",
+      "hook": "Lucifero charged his strongest spell. Asta shattered it in one slash.",
+      "rights": "original motion graphics only"
+    },
+    {
+      "rank": 2,
+      "series": "Demon Slayer",
+      "format": "9:16 Short",
+      "hook": "Tanjiro did not get faster. He changed his breathing rhythm.",
+      "rights": "original graphics / licensed Pexels only"
+    },
+    {
+      "rank": 3,
+      "series": "Jujutsu Kaisen",
+      "format": "9:16 Short",
+      "hook": "Mahoraga adapted to Gojo once. Then the rule changed forever.",
+      "rights": "original graphics only"
+    },
+    {
+      "rank": 4,
+      "series": "One Piece",
+      "format": "9:16 Short",
+      "hook": "Gear 5 did not break reality. It rewrote its rules.",
+      "rights": "original graphics / Pexels only"
+    },
+    {
+      "rank": 5,
+      "series": "That Time I Got Reincarnated as a Slime",
+      "format": "9:16 Short",
+      "hook": "Rimuru's weakest form hid the most broken skill in anime.",
+      "rights": "original graphics only"
+    },
+    {
+      "rank": 6,
+      "series": "Black Clover",
+      "format": "16:9 Recap",
+      "hook": "Every Magic Knight Captain ranked — the #1 is not who you think.",
+      "rights": "Pexels + original cards + licensed music JSON"
+    },
+    {
+      "rank": 7,
+      "series": "Demon Slayer",
+      "format": "16:9 Recap",
+      "hook": "All 9 Hashira breathing forms explained like a system.",
+      "rights": "licensed/original visuals only"
+    },
+    {
+      "rank": 8,
+      "series": "One Piece",
+      "format": "16:9 Recap",
+      "hook": "The Four Emperors scale nobody agrees on — settled?",
+      "rights": "original stat cards / Pexels only"
+    },
+    {
+      "rank": 9,
+      "series": "Jujutsu Kaisen",
+      "format": "16:9 Recap",
+      "hook": "Gojo's Domain simply: what Infinity actually does.",
+      "rights": "original diagrams only"
+    }
+  ],
+  "weeklyLoop": [
+    "Harvest +2h/24h/48h/7d",
+    "Classify winners/misses",
+    "Sunday channel study",
+    "director-dna diversity cap 0.35/0.08",
+    "Adaptive cadence 0-2/day (hard cap 3)",
+    "Feed hooks to script-pool; pause losers 48h"
+  ],
+  "monthlyAudit": [
+    "Rights re-audit all published IDs",
+    "Reused-content self-audit (10 samples)",
+    "Title audit to 0% violations on new uploads",
+    "Quota audit ≤3 inserts/day",
+    "Workflow count = 3; preview secret-free",
+    "Franchise mix within 10pts of 45/35/20"
+  ],
+  "freeTools": [
+    "Node.js 22",
+    "FFmpeg",
+    "AniList GraphQL (free)",
+    "Pexels free tier",
+    "YouTube Data API v3 (10k units/day free)",
+    "YouTube Analytics API v2",
+    "Telegram Bot API (free)",
+    "n8n (self-host free)"
+  ],
+  "prerequisites": [
+    "Fix 19 missing v14-core exports + truncated generator (Phase 0)",
+    "OAuth Production + fresh YT_REFRESH_TOKEN",
+    "Consolidate to 3 workflows; publish behind youtube-public",
+    "Verified rights_manifest for every asset; remove raw MP4 from git history"
+  ]
+}

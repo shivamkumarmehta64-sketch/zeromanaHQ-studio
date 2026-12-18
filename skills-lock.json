@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "bang-motion": {
+      "commit": "c1aa65e921c970d858705fcb4a53a8294d1a4131",
+      "computedHash": "c83f81593fa6a25c8949b2ab95d8ef5c31da61e60a6d238902e6d1c8c8a2b8f4",
+      "skillPath": "SKILL.md",
+      "source": "bangtutorial/bang-motion",
+      "sourceType": "github"
+    },
+    "remotion-best-practices": {
+      "commit": "5aa7ec5dea3e3f8dcb97345393b05a4f43648e1a",
+      "computedHash": "c19ef36c4ed94874ad98d846e01c9a16a996601e73f37ac473fd0e2e0f293b01",
+      "skillPath": "skills/remotion-best-practices/SKILL.md",
+      "source": "remotion-dev/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

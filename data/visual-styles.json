@@ -1,0 +1,46 @@
+{
+  "version": "1.0",
+  "description": "Signature visual style presets (ShotCraft kinetic, Pixel FX 2D, Lemo-style color palettes) for Zenkuro Studio",
+  "styles": {
+    "shotcraft-noir": {
+      "label": "Video ShotCraft — Noir Visual Journalism",
+      "bg": "#0B0B0C",
+      "ink": "#F5F2EA",
+      "accent": "#FFD400",
+      "danger": "#EF4444",
+      "cyan": "#22D3EE",
+      "pixelated": false,
+      "3dDepth": true
+    },
+    "pixelfx-arcade": {
+      "label": "Pixel FX — 16-Bit Retro Anime Clash",
+      "bg": "#070913",
+      "ink": "#F8FAFC",
+      "accent": "#38BDF8",
+      "danger": "#F43F5E",
+      "cyan": "#4ADE80",
+      "pixelated": true,
+      "3dDepth": true
+    },
+    "lemo-crimson": {
+      "label": "Lemo Crimson — High-Contrast Manga Ink",
+      "bg": "#090406",
+      "ink": "#FFF7ED",
+      "accent": "#FB7185",
+      "danger": "#DC2626",
+      "cyan": "#FACC15",
+      "pixelated": false,
+      "3dDepth": true
+    },
+    "lemo-abyss": {
+      "label": "Lemo Abyss — Solo Leveling Shadow Violet",
+      "bg": "#070510",
+      "ink": "#F5F3FF",
+      "accent": "#A855F7",
+      "danger": "#EC4899",
+      "cyan": "#22D3EE",
+      "pixelated": false,
+      "3dDepth": true
+    }
+  }
+}

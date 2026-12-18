@@ -1,0 +1,75 @@
+{
+  "generatedAt": "2026-12-15T15:26:28.422Z",
+  "days": 7,
+  "start": "2026-12-14",
+  "mixTarget": {
+    "core": "45%",
+    "highVelocity": "35%",
+    "breakout": "20%"
+  },
+  "plan": [
+    {
+      "date": "2026-12-14",
+      "rank": 1,
+      "series": "Black Clover",
+      "format": "9:16 Short",
+      "pillar": "Core Anchor 45%",
+      "hook": "Lucifero charged his strongest spell. Asta shattered it in one slash.",
+      "command": "node bot/studio.mjs --rank 1 --tts --render --burn-captions"
+    },
+    {
+      "date": "2026-12-15",
+      "rank": 2,
+      "series": "Demon Slayer",
+      "format": "9:16 Short",
+      "pillar": "High-Velocity 35%",
+      "hook": "Tanjiro did not get faster. He changed his breathing rhythm.",
+      "command": "node bot/studio.mjs --rank 2 --tts --render --burn-captions"
+    },
+    {
+      "date": "2026-12-16",
+      "rank": 6,
+      "series": "Black Clover",
+      "format": "16:9 Recap",
+      "pillar": "Breakout 20%",
+      "hook": "Every Magic Knight Captain ranked — the #1 is not who you think.",
+      "command": "node bot/studio.mjs --rank 6 --tts --render --burn-captions"
+    },
+    {
+      "date": "2026-12-17",
+      "rank": 6,
+      "series": "Black Clover",
+      "format": "16:9 Recap",
+      "pillar": "Core Anchor 45%",
+      "hook": "Every Magic Knight Captain ranked — the #1 is not who you think.",
+      "command": "node bot/studio.mjs --rank 6 --tts --render --burn-captions"
+    },
+    {
+      "date": "2026-12-18",
+      "rank": 3,
+      "series": "Jujutsu Kaisen",
+      "format": "9:16 Short",
+      "pillar": "High-Velocity 35%",
+      "hook": "Mahoraga adapted to Gojo once. Then the rule changed forever.",
+      "command": "node bot/studio.mjs --rank 3 --tts --render --burn-captions"
+    },
+    {
+      "date": "2026-12-19",
+      "rank": 1,
+      "series": "Black Clover",
+      "format": "9:16 Short",
+      "pillar": "Core Anchor 45%",
+      "hook": "Lucifero charged his strongest spell. Asta shattered it in one slash.",
+      "command": "node bot/studio.mjs --rank 1 --tts --render --burn-captions"
+    },
+    {
+      "date": "2026-12-20",
+      "rank": 5,
+      "series": "That Time I Got Reincarnated as a Slime",
+      "format": "9:16 Short",
+      "pillar": "High-Velocity 35%",
+      "hook": "Rimuru's weakest form hid the most broken skill in anime.",
+      "command": "node bot/studio.mjs --rank 5 --tts --render --burn-captions"
+    }
+  ]
+}

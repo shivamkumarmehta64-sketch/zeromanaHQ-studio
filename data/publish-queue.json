@@ -1,0 +1,68 @@
+[
+  {
+    "job_id": "zenkuro-2026-12-17-bang-maki-vs-zenin-0sec",
+    "series": "Jujutsu Kaisen",
+    "format": "9:16 3D Story Short (52.0s)",
+    "title": "Maki vs Zenin: 0 Energy Wipe #Shorts",
+    "video": "03-OUTPUT/final/zenkuro-2026-12-17-bang-maki-vs-zenin-0sec_final.mp4",
+    "status": "queued-awaiting-youtube-public-approval",
+    "driveFolder": "ZENKURO/Previews",
+    "createdAt": "2026-12-17T11:28:06.762Z",
+    "gate": "Upload manually in YouTube Studio after mobile safe-zone check."
+  },
+  {
+    "job_id": "zenkuro-2026-12-17-bang-jinwoo-vs-beru-jeju",
+    "series": "Solo Leveling",
+    "format": "9:16 Story Short (52.0s)",
+    "title": "Jinwoo vs Beru: 4s Jeju Sweep #Shorts",
+    "video": "03-OUTPUT/final/zenkuro-2026-12-17-bang-jinwoo-vs-beru-jeju_final.mp4",
+    "status": "queued-awaiting-youtube-public-approval",
+    "driveFolder": "ZENKURO/Previews",
+    "createdAt": "2026-12-17T10:35:10.405Z",
+    "gate": "Upload manually in YouTube Studio after mobile safe-zone check. Never auto-publish."
+  },
+  {
+    "job_id": "zenkuro-2026-12-16-bang-asta-vs-lucifero-5sec",
+    "series": "Black Clover",
+    "format": "9:16 Story Short (54.6s)",
+    "title": "Asta vs Lucifero: 5s Devil Pact #Shorts",
+    "video": "03-OUTPUT/final/zenkuro-2026-12-16-bang-asta-vs-lucifero-5sec_final.mp4",
+    "status": "approved-ready-for-manual-upload",
+    "driveFolder": "ZENKURO/Previews",
+    "createdAt": "2026-12-17T10:00:00.000Z",
+    "gate": "Upload manually in YouTube Studio after mobile safe-zone check. Never auto-publish."
+  },
+  {
+    "job_id": "zenkuro-2026-12-16-bang-story-toji-fushiguro-vs-suguru-geto",
+    "series": "Jujutsu Kaisen",
+    "format": "9:16 Story Short (52.0s)",
+    "title": "Touji vs Suguru: 3s Clash #Shorts",
+    "video": "03-OUTPUT/final/zenkuro-2026-12-16-bang-story-toji-fushiguro-vs-suguru-geto_final.mp4",
+    "status": "queued-awaiting-youtube-public-approval",
+    "driveFolder": "ZENKURO/Previews",
+    "createdAt": "2026-12-17T10:00:00.000Z",
+    "gate": "Upload manually in YouTube Studio after mobile safe-zone check. Never auto-publish."
+  },
+  {
+    "job_id": "zenkuro-clip-lolopechka_awkward_wakeup",
+    "series": "Black Clover",
+    "format": "9:16 Clipped Short (26.5s)",
+    "title": "Lolopechka Wakes Up: 10s Shock #Shorts",
+    "video": "03-OUTPUT/final/zenkuro-clip-lolopechka_awkward_wakeup_final.mp4",
+    "status": "queued-awaiting-youtube-public-approval",
+    "driveFolder": "ZENKURO/Previews",
+    "createdAt": "2026-12-17T10:00:00.000Z",
+    "gate": "Verify fair-use / Content ID before public upload."
+  },
+  {
+    "job_id": "zenkuro-clip-clip_01_asta_5sec_gravity_reversal",
+    "series": "Black Clover",
+    "format": "9:16 Clipped Short (25.7s)",
+    "title": "Asta vs Lucifero: 5s Reversal #Shorts",
+    "video": "03-OUTPUT/final/zenkuro-clip-clip_01_asta_5sec_gravity_reversal_final.mp4",
+    "status": "queued-awaiting-youtube-public-approval",
+    "driveFolder": "ZENKURO/Previews",
+    "createdAt": "2026-12-17T10:00:00.000Z",
+    "gate": "Upload manually in YouTube Studio after mobile safe-zone check."
+  }
+]

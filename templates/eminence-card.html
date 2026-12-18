@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=1080, height=1920">
+  <title>The Eminence in Shadow</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@400;500;600;700&display=swap');
+    
+    :root {
+      --violet: #7c3aed;
+      --crimson: #dc2626;
+      --dark-violet: #4c1d95;
+      --dark-crimson: #991b1b;
+      --gold: #fbbf24;
+      --white: #fafafa;
+      --gray-800: #1f1a2e;
+      --gray-900: #0f0a1a;
+    }
+    
+    body {
+      width: 1080px;
+      height: 1920px;
+      background: var(--gray-900);
+      overflow: hidden;
+      font-family: 'Rajdhani', sans-serif;
+      position: relative;
+    }
+    
+    /* Particle Background */
+    #particle-canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+    }
+    
+    /* Gradient Overlay */
+    .gradient-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: 
+        radial-gradient(ellipse 80% 60% at 50% 20%, rgba(124, 58, 237, 0.15) 0%, transparent 70%),
+        radial-gradient(ellipse 60% 40% at 30% 80%, rgba(220, 38, 38, 0.12) 0%, transparent 60%),
+        linear-gradient(180deg, rgba(15, 10, 26, 1) 0%, rgba(31, 26, 46, 0.8) 50%, rgba(15, 10, 26, 1) 100%);
+      z-index: 1;
+      pointer-events: none;
+    }
+    
+    /* Title Badge Header */
+    .header {
+      position: absolute;
+      top: 60px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      text-align: center;
+    }
+    
+    .badge {
+      display: inline-block;
+      padding: 8px 24px;
+      background: linear-gradient(135deg, var(--violet), var(--crimson));
+      border-radius: 50px;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      color: var(--white);
+      text-transform: uppercase;
+      box-shadow: 0 4px 24px rgba(124, 58, 237, 0.4), 0 0 40px rgba(220, 38, 38, 0.2);
+      animation: badgePulse 3s ease-in-out infinite;
+    }
+    
+    @keyframes badgePulse {
+      0%, 100% { box-shadow: 0 4px 24px rgba(124, 58, 237, 0.4), 0 0 40px rgba(220, 38, 38, 0.2); }
+      50% { box-shadow: 0 4px 32px rgba(124, 58, 237, 0.6), 0 0 60px rgba(220, 38, 38, 0.4); }
+    }
+    
+    .title {
+      margin-top: 16px;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 48px;
+      font-weight: 900;
+      line-height: 1.1;
+      background: linear-gradient(135deg, var(--white) 0%, var(--gold) 50%, var(--white) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      text-shadow: 0 4px 32px rgba(124, 58, 237, 0.3);
+      letter-spacing: -1px;
+    }
+    
+    .subtitle {
+      margin-top: 8px;
+      font-family: 'Rajdhani', sans-serif;
+      font-size: 20px;
+      font-weight: 500;
+      color: rgba(250, 250, 250, 0.7);
+      letter-spacing: 1px;
+    }
+    
+    /* Cover Art Slot */
+    .cover-container {
+      position: absolute;
+      top: 220px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 5;
+    }
+    
+    .cover-frame {
+      width: 540px;
+      height: 756px;
+      border-radius: 24px;
+      overflow: hidden;
+      box-shadow: 
+        0 24px 64px rgba(0, 0, 0, 0.5),
+        0 0 0 1px rgba(124, 58, 237, 0.3),
+        inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      position: relative;
+    }
+    
+    .cover-frame::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: linear-gradient(135deg, rgba(124, 58, 237, 0.1), rgba(220, 38, 38, 0.1));
+      pointer-events: none;
+    }
+    
+    .cover-image {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform 0.3s ease;
+    }
+    
+    .cover-frame:hover .cover-image {
+      transform: scale(1.02);
+    }
+    
+    .cover-glow {
+      position: absolute;
+      bottom: -60px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 600px;
+      height: 120px;
+      background: radial-gradient(ellipse, rgba(124, 58, 237, 0.4) 0%, transparent 70%);
+      filter: blur(40px);
+      z-index: -1;
+    }
+    
+    /* Progress Bar */
+    .progress-container {
+      position: absolute;
+      bottom: 280px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 800px;
+      z-index: 10;
+    }
+    
+    .progress-track {
+      height: 8px;
+      background: rgba(31, 26, 46, 0.8);
+      border-radius: 4px;
+      overflow: hidden;
+      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.3);
+    }
+    
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--violet), var(--crimson), var(--gold));
+      background-size: 200% 100%;
+      border-radius: 4px;
+      transition: width 0.033s linear;
+      animation: gradientShift 2s linear infinite;
+    }
+    
+    @keyframes gradientShift {
+      0% { background-position: 0% 50%; }
+      100% { background-position: 200% 50%; }
+    }
+    
+    .progress-markers {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 8px;
+      font-size: 11px;
+      font-family: 'Orbitron', sans-serif;
+      color: rgba(250, 250, 250, 0.4);
+    }
+    
+    /* Caption Container */
+    .caption-container {
+      position: absolute;
+      bottom: 120px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 900px;
+      z-index: 10;
+      text-align: center;
+    }
+    
+    .caption-text {
+      font-family: 'Rajdhani', sans-serif;
+      font-size: 32px;
+      font-weight: 600;
+      line-height: 1.4;
+      color: var(--white);
+      text-shadow: 
+        0 2px 8px rgba(0, 0, 0, 0.5),
+        0 0 20px rgba(124, 58, 237, 0.3);
+      min-height: 90px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 24px;
+    }
+    
+    .caption-text .word {
+      display: inline-block;
+      transition: all 0.05s ease;
+    }
+    
+    .caption-text .word.active {
+      color: var(--gold);
+      text-shadow: 
+        0 2px 8px rgba(0, 0, 0, 0.5),
+        0 0 30px rgba(251, 191, 36, 0.6);
+      transform: scale(1.05);
+    }
+    
+    /* Cid Badge */
+    .cid-badge {
+      position: absolute;
+      top: 60px;
+      right: 60px;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 20px;
+      background: rgba(15, 10, 26, 0.9);
+      border: 1px solid rgba(124, 58, 237, 0.3);
+      border-radius: 16px;
+      backdrop-filter: blur(20px);
+    }
+    
+    .cid-avatar {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--violet), var(--crimson));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 18px;
+      font-weight: 900;
+      color: var(--white);
+      box-shadow: 0 4px 24px rgba(124, 58, 237, 0.4);
+    }
+    
+    .cid-info {
+      text-align: right;
+    }
+    
+    .cid-name {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--white);
+      line-height: 1.2;
+    }
+    
+    .cid-title {
+      font-family: 'Rajdhani', sans-serif;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--gold);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    
+    /* Episode Tag */
+    .episode-tag {
+      position: absolute;
+      top: 60px;
+      left: 60px;
+      z-index: 10;
+      padding: 10px 20px;
+      background: rgba(220, 38, 38, 0.2);
+      border: 1px solid rgba(220, 38, 38, 0.4);
+      border-radius: 12px;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--crimson);
+      letter-spacing: 1px;
+      backdrop-filter: blur(20px);
+    }
+    
+    /* Floating Particles */
+    .floating-particle {
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 2;
+    }
+    
+    /* Responsive - ensure 1080x1920 */
+    @media (max-width: 1080px) {
+      body { transform: scale(0.9); transform-origin: top center; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="particle-canvas"></canvas>
+  <div class="gradient-overlay"></div>
+  
+  <!-- Header -->
+  <header class="header">
+    <div class="badge">The Eminence in Shadow</div>
+    <h1 class="title" id="anime-title">The Eminence in Shadow</h1>
+    <p class="subtitle" id="anime-subtitle">Shadow Garden Arc</p>
+  </header>
+  
+  <!-- Cid Badge -->
+  <div class="cid-badge">
+    <div class="cid-avatar">C</div>
+    <div class="cid-info">
+      <div class="cid-name">Cid Kagenou</div>
+      <div class="cid-title">Shadow Monarch</div>
+    </div>
+  </div>
+  
+  <!-- Episode Tag -->
+  <div class="episode-tag" id="episode-tag">Shadow Garden Arc</div>
+  
+  <!-- Cover Art -->
+  <div class="cover-container">
+    <div class="cover-frame">
+      <img class="cover-image" id="cover-image" src="" alt="Cover Art" crossorigin="anonymous">
+      <div class="cover-glow"></div>
+    </div>
+  </div>
+  
+  <!-- Progress Bar -->
+  <div class="progress-container">
+    <div class="progress-track">
+      <div class="progress-fill" id="progress-fill"></div>
+    </div>
+    <div class="progress-markers">
+      <span>0:00</span>
+      <span>0:30</span>
+      <span>1:00</span>
+      <span>1:30</span>
+    </div>
+  </div>
+  
+  <!-- Caption Container -->
+  <div class="caption-container">
+    <div class="caption-text" id="caption-text"></div>
+  </div>
+  
+  <script>
+    // Global timeline data (injected by build script)
+    window.__TIMELINE__ = [];
+    
+    // Current state
+    let currentWordIndex = -1;
+    let animationFrameId = null;
+    let startTime = 0;
+    let isPlaying = false;
+    
+    // DOM Elements
+    const progressFill = document.getElementById('progress-fill');
+    const captionText = document.getElementById('caption-text');
+    const particleCanvas = document.getElementById('particle-canvas');
+    const ctx = particleCanvas.getContext('2d');
+    
+    // Resize canvas
+    function resizeCanvas() {
+      particleCanvas.width = 1080;
+      particleCanvas.height = 1920;
+    }
+    resizeCanvas();
+    
+    // Particle System
+    const particles = [];
+    const particleCount = 80;
+    
+    class Particle {
+      constructor() {
+        this.reset();
+      }
+      
+      reset() {
+        this.x = Math.random() * 1080;
+        this.y = Math.random() * 1920;
+        this.size = Math.random() * 3 + 1;
+        this.speedY = Math.random() * 0.5 + 0.1;
+        this.speedX = (Math.random() - 0.5) * 0.3;
+        this.opacity = Math.random() * 0.5 + 0.1;
+        this.color = Math.random() > 0.5 ? 
+          `rgba(124, 58, 237, ${this.opacity})` : 
+          `rgba(220, 38, 38, ${this.opacity})`;
+        this.pulsePhase = Math.random() * Math.PI * 2;
+      }
+      
+      update() {
+        this.y -= this.speedY;
+        this.x += this.speedX;
+        this.pulsePhase += 0.02;
+        this.opacity = 0.1 + Math.sin(this.pulsePhase) * 0.15;
+        this.color = Math.random() > 0.5 ? 
+          `rgba(124, 58, 237, ${this.opacity})` : 
+          `rgba(220, 38, 38, ${this.opacity})`;
+        
+        if (this.y < -10) {
+          this.y = 1930;
+          this.x = Math.random() * 1080;
+        }
+      }
+      
+      draw() {
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+        ctx.fillStyle = this.color;
+        ctx.fill();
+      }
+    }
+    
+    // Initialize particles
+    for (let i = 0; i < particleCount; i++) {
+      particles.push(new Particle());
+    }
+    
+    function animateParticles() {
+      ctx.clearRect(0, 0, 1080, 1920);
+      particles.forEach(p => {
+        p.update();
+        p.draw();
+      });
+      requestAnimationFrame(animateParticles);
+    }
+    animateParticles();
+    
+    // Render caption with word highlighting
+    function renderCaption(timeline, currentTime) {
+      if (!timeline || timeline.length === 0) return;
+      
+      // Find current segment
+      let currentSegment = null;
+      let wordIndex = -1;
+      
+      for (let i = 0; i < timeline.length; i++) {
+        const segment = timeline[i];
+        if (currentTime >= segment.start && currentTime <= segment.end) {
+          currentSegment = segment;
+          // Find which word is active
+          const segmentDuration = segment.end - segment.start;
+          const segmentProgress = (currentTime - segment.start) / segmentDuration;
+          wordIndex = Math.floor(segmentProgress * segment.words.length);
+          wordIndex = Math.max(0, Math.min(wordIndex, segment.words.length - 1));
+          break;
+        } else if (currentTime < segment.start) {
+          break;
+        }
+      }
+      
+      if (!currentSegment) {
+        captionText.innerHTML = '';
+        return;
+      }
+      
+      // Build caption HTML with word highlighting
+      let html = '';
+      currentSegment.words.forEach((word, idx) => {
+        const isActive = idx === wordIndex;
+        html += `<span class="word${isActive ? ' active' : ''}">${word.text}</span>`;
+      });
+      
+      captionText.innerHTML = html;
+    }
+    
+    // Update progress bar
+    function updateProgress(currentTime, totalDuration) {
+      const progress = Math.min(100, (currentTime / totalDuration) * 100);
+      progressFill.style.width = `${progress}%`;
+    }
+    
+    // Main frame update function (called by Puppeteer)
+    window.setFrameTime = function(seconds) {
+      const currentTime = seconds;
+      const totalDuration = window.__TOTAL_DURATION__ || 19;
+      
+      // Update progress bar
+      updateProgress(currentTime, totalDuration);
+      
+      // Update caption
+      renderCaption(window.__TIMELINE__, currentTime);
+    };
+    
+    // Initialize timeline from injected data
+    function initTimeline() {
+      // __TIMELINE__ is already populated by build script
+      // Calculate total duration from last segment
+      if (window.__TIMELINE__ && window.__TIMELINE__.length > 0) {
+        const lastSegment = window.__TIMELINE__[window.__TIMELINE__.length - 1];
+        window.__TOTAL_DURATION__ = lastSegment.end;
+      }
+    }
+    
+    // Expose for external control
+    window.__initTimeline = initTimeline;
+    window.__setFrameTime = window.setFrameTime;
+    
+    // Auto-init
+    initTimeline();
+    
+    // Debug mode
+    if (window.location.search.includes('debug=1')) {
+      console.log('Eminence Card Debug Mode');
+      console.log('Timeline:', window.__TIMELINE__);
+      console.log('Total Duration:', window.__TOTAL_DURATION__);
+      
+      // Add scrubber
+      const scrubber = document.createElement('input');
+      scrubber.type = 'range';
+      scrubber.min = 0;
+      scrubber.max = window.__TOTAL_DURATION__ || 19;
+      scrubber.step = 0.033;
+      scrubber.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);width:800px;z-index:100;';
+      scrubber.addEventListener('input', (e) => {
+        window.setFrameTime(parseFloat(e.target.value));
+      });
+      document.body.appendChild(scrubber);
+    }
+  </script>
+</body>
+</html>

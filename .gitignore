@@ -1,0 +1,42 @@
+# Dependencies & local environments
+node_modules/
+bot/remotion/node_modules/
+bot/__pycache__/
+.venv/
+*.pyc
+
+# Heavy binaries, models, and generated media (never push to GitHub)
+01-INPUT/
+02-WORK/
+03-OUTPUT/
+out/
+analysis/
+downloads/
+clips/
+shorts/
+build/
+.remotion/
+.cache/
+Aether_Project/
+bot/models/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.wav
+*.mp3
+*.onnx
+*.bin
+*.safetensors
+*.glb
+*.sculta
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.log
+
+# Secrets & local env
+.env
+.env.*
+!.env.example

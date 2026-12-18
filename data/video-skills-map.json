@@ -1,0 +1,85 @@
+{
+  "source": "https://github.com/zhuyansen/awesome-claude-video-skills (678 graded repos, data/skills.json; 656 safe)",
+  "generatedNote": "Shortlist only — install ONE primary renderer first (Remotion), add others behind the preview gate. Prefer MIT/Apache-2.0 + security_grade=safe.",
+  "renderContract": "1080x1920 @30fps Shorts, 16-22s, hook 0-1.7s, visual reset 2.2-3.8s, caption safe zone x72-930 y230-1460 (see data/roadmap.json)",
+  "picks": [
+    {
+      "role": "PRIMARY renderer (9:16 Shorts + 16:9 cards)",
+      "repo": "remotion-dev/skills",
+      "stars": 9271,
+      "grade": "safe",
+      "use": "Write React compositions → render MP4. This is the zenkuro generator's missing renderer (Phase 0 repair). Pairs with skill #7 from the Alamin clips (thatrebeccarae/claude-marketing remotion-video).",
+      "install": "npx skills add remotion-dev/skills (or git clone into ~/.claude/skills)",
+      "driveOut": "ZENKURO/Shorts (approved) / ZENKURO/Previews (review)"
+    },
+    {
+      "role": "Spring/motion polish for Shorts",
+      "repo": "thatrebeccarae/claude-marketing",
+      "stars": null,
+      "grade": "safe (per Appendix A clip #7)",
+      "use": "Spring presets (bouncy/smooth/crisp/staggered), SVG draw-on, chart anims, scene transitions — hook 0-1.7s + visual resets 2.2-3.8s.",
+      "install": "Clone skills/remotion-video into skills dir",
+      "driveOut": "ZENKURO/Shorts"
+    },
+    {
+      "role": "Faceless Shorts factory (script→voice→captions→MP4)",
+      "repo": "hassancs91/claude-faceless-shorts-creator",
+      "stars": 447,
+      "grade": "safe",
+      "use": "TSX Remotion visuals + word-timed captions. Swap ElevenLabs for Zenkuro's Gemini TTS → kokoro-onnx chain; keep captions inside safe zone.",
+      "install": "Clone repo, follow its SKILL.md",
+      "driveOut": "ZENKURO/Previews → approve → ZENKURO/Shorts"
+    },
+    {
+      "role": "Diagrams/proofs for 16:9 recaps",
+      "repo": "adithya-s-k/manim_skill",
+      "stars": 1439,
+      "grade": "safe",
+      "use": "3Blue1Brown-style Manim: rankings, breathing-system diagrams, Infinity/Haki explainers (blueprints 6-9).",
+      "install": "Clone repo SKILL.md; needs Python + manim (pip install manim)",
+      "driveOut": "ZENKURO/Recaps-16x9"
+    },
+    {
+      "role": "Brand/MOTION canon + launch-grade motion",
+      "repo": "charlie947/motion-graphics-skills",
+      "stars": 1012,
+      "grade": "safe",
+      "use": "brand.md + MOTION.md before any render (animated-chart, loop-cover, milestone-reveal, motion-effects). Feeds director-dna cadence.",
+      "install": "Clone repo skills/",
+      "driveOut": "ZENKURO/Assets/Original-Graphics"
+    },
+    {
+      "role": "Advanced easing/text-split/SVG-morph (next level)",
+      "repo": "notedit/happy-skills (skills/video/gsap-animation)",
+      "stars": null,
+      "grade": "safe (per Appendix A clip #4)",
+      "use": "GSAP+Remotion orchestration. Add only after primary Remotion path works.",
+      "install": "Clone skills/video/gsap-animation",
+      "driveOut": "ZENKURO/Shorts"
+    },
+    {
+      "role": "General editor alternative (HTML→MP4)",
+      "repo": "heygen-com/hyperframes",
+      "stars": 101934,
+      "grade": "safe",
+      "use": "Apache-2.0, most-starred. Evaluate as Plan B if Remotion setup friction is high; same code-as-video idea.",
+      "install": "Follow repo README (Studio app)",
+      "driveOut": "ZENKURO/Previews"
+    },
+    {
+      "role": "Explainer with local Kokoro voice (matches Zenkuro voice chain)",
+      "repo": "vincentsch/explainroo",
+      "stars": 1649,
+      "grade": "safe",
+      "use": "Local Kokoro voice + word timing — same family as Zenkuro's kokoro-onnx INT8 doctrine.",
+      "install": "Clone repo",
+      "driveOut": "ZENKURO/Recaps-16x9"
+    }
+  ],
+  "avoid": [
+    "avatar/* HeyGen presenter sellers (paid APIs, off-niche for faceless anime studio)",
+    "hypit-ai/hypit 'clone any viral video / swap the face' — high reused-content + rights risk",
+    "music/* MV pipelines (not Zenkuro's format)",
+    "Any repo with security_grade=caution (22 repos) without manual audit"
+  ]
+}

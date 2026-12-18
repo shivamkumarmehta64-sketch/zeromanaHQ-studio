@@ -1,0 +1,89 @@
+{
+  "agent": "03 CHARACTER DESIGNER",
+  "version": "1.0-zenkuro",
+  "headline": "SAME CHARACTER. EVERY SINGLE EPISODE.",
+  "characters": [
+    {
+      "id": "host-main",
+      "name": "Zenkuro Host (original)",
+      "archetype": "Faceless narrator-host / explainer mascot",
+      "turnaround": [
+        "front",
+        "side",
+        "back",
+        "three-quarter"
+      ],
+      "expressions": [
+        "happy",
+        "surprised",
+        "angry",
+        "laughing",
+        "determined",
+        "shocked",
+        "confident",
+        "curious",
+        "sad",
+        "smug"
+      ],
+      "poses": [
+        "idle-stand",
+        "point-at-camera",
+        "arms-crossed",
+        "thinking",
+        "celebrate",
+        "walk-cycle"
+      ],
+      "outfits": [
+        {
+          "id": "default",
+          "label": "Hoodie + cargos, dark palette, accent trim",
+          "accent": "#7c3aed"
+        },
+        {
+          "id": "formal",
+          "label": "Blazer variant for recap intros",
+          "accent": "#2563eb"
+        }
+      ],
+      "promptExample": "Design a consistent 3D animated character for a YouTube series. Modern casual style (hoodie, cargos), cinematic clean style, consistent across all episodes. Generate front, side, back, expressions, and key poses.",
+      "rights": "Original character authored for ZENKURO Studio. No franchise stills."
+    },
+    {
+      "id": "skeptic",
+      "name": "Skeptic (supporting)",
+      "archetype": "Dialogue foil",
+      "turnaround": [
+        "front",
+        "three-quarter"
+      ],
+      "expressions": [
+        "happy",
+        "surprised",
+        "angry",
+        "laughing",
+        "determined",
+        "shocked"
+      ],
+      "poses": [
+        "shrug",
+        "lean-in",
+        "facepalm"
+      ],
+      "outfits": [
+        {
+          "id": "street",
+          "label": "Streetwear, muted",
+          "accent": "#64748b"
+        }
+      ],
+      "rights": "Original supporting character."
+    }
+  ],
+  "outputs": [
+    "Main character (consistent)",
+    "Expression pack (10+)",
+    "Pose & action set",
+    "Outfit variations",
+    "Ready for animation"
+  ]
+}

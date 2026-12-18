@@ -1,0 +1,21 @@
+{
+  "name": "zenkuro-remotion",
+  "private": true,
+  "version": "1.0.0",
+  "description": "ZENKURO Shorts renderer (Remotion). Original motion-graphics only.",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts Short out.mp4",
+    "still": "remotion still src/index.ts Short out.png"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.0",
+    "remotion": "^4.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "typescript": "^5.5.0"
+  }
+}

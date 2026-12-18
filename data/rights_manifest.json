@@ -1,0 +1,425 @@
+[
+  {
+    "file": "original-remotion-motion-graphics",
+    "job_id": "pattern",
+    "source": "bot/remotion/src/Short.tsx (authored in this workspace)",
+    "creator": "ZENKURO Studio",
+    "licence": "Original work — no third-party footage",
+    "verificationStatus": "verified",
+    "note": "All Remotion compositions render code-authored graphics only. Add a verified row here for any Pexels/music asset BEFORE use."
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-shadow-monarch-peak/scene_0.png",
+    "job_id": "zenkuro-2026-12-16-shadow-monarch-peak",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:17:16.141Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-shadow-monarch-peak/scene_1.png",
+    "job_id": "zenkuro-2026-12-16-shadow-monarch-peak",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:17:16.141Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-shadow-monarch-peak/scene_2.png",
+    "job_id": "zenkuro-2026-12-16-shadow-monarch-peak",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:17:16.141Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-shadow-monarch-peak/scene_3.png",
+    "job_id": "zenkuro-2026-12-16-shadow-monarch-peak",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:17:16.141Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-shadow-monarch-peak/scene_4.png",
+    "job_id": "zenkuro-2026-12-16-shadow-monarch-peak",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:17:16.141Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-sung-jin-woo-vs-sukuna/scene_0.png",
+    "job_id": "zenkuro-2026-12-16-sung-jin-woo-vs-sukuna",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:23:34.272Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-sung-jin-woo-vs-sukuna/scene_1.png",
+    "job_id": "zenkuro-2026-12-16-sung-jin-woo-vs-sukuna",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:23:34.287Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-sung-jin-woo-vs-sukuna/scene_2.png",
+    "job_id": "zenkuro-2026-12-16-sung-jin-woo-vs-sukuna",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:23:34.287Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-sung-jin-woo-vs-sukuna/scene_3.png",
+    "job_id": "zenkuro-2026-12-16-sung-jin-woo-vs-sukuna",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:23:34.287Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-sung-jin-woo-vs-sukuna/scene_4.png",
+    "job_id": "zenkuro-2026-12-16-sung-jin-woo-vs-sukuna",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:23:34.287Z"
+  },
+  {
+    "file": "01-INPUT/audio/generated/zenkuro-2026-12-16-sung-jin-woo-vs-sukuna-bed.wav",
+    "job_id": "zenkuro-2026-12-16-sung-jin-woo-vs-sukuna",
+    "source": "bot/audio-synth.py (local numpy/soundfile procedural synthesis)",
+    "creator": "ZENKURO Studio (original audio)",
+    "licence": "100% Original Code-Synthesized Audio — Zero Content ID",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:23:35.233Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-shadow-at-his-peak/scene_0.png",
+    "job_id": "zenkuro-2026-12-16-shadow-at-his-peak",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:30:34.977Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-shadow-at-his-peak/scene_1.png",
+    "job_id": "zenkuro-2026-12-16-shadow-at-his-peak",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:30:34.991Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-shadow-at-his-peak/scene_2.png",
+    "job_id": "zenkuro-2026-12-16-shadow-at-his-peak",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:30:34.991Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-shadow-at-his-peak/scene_3.png",
+    "job_id": "zenkuro-2026-12-16-shadow-at-his-peak",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:30:34.991Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-shadow-at-his-peak/scene_4.png",
+    "job_id": "zenkuro-2026-12-16-shadow-at-his-peak",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:30:34.991Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-shadow-at-his-peak/scene_5.png",
+    "job_id": "zenkuro-2026-12-16-shadow-at-his-peak",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:30:34.991Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-shadow-at-his-peak/scene_6.png",
+    "job_id": "zenkuro-2026-12-16-shadow-at-his-peak",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:30:34.991Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-shadow-at-his-peak/scene_7.png",
+    "job_id": "zenkuro-2026-12-16-shadow-at-his-peak",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:30:34.991Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-shadow-at-his-peak/scene_8.png",
+    "job_id": "zenkuro-2026-12-16-shadow-at-his-peak",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:30:34.991Z"
+  },
+  {
+    "file": "comfy/zenkuro-2026-12-16-shadow-at-his-peak/scene_9.png",
+    "job_id": "zenkuro-2026-12-16-shadow-at-his-peak",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:30:34.991Z"
+  },
+  {
+    "file": "01-INPUT/audio/generated/zenkuro-2026-12-16-shadow-at-his-peak-bed.wav",
+    "job_id": "zenkuro-2026-12-16-shadow-at-his-peak",
+    "source": "bot/audio-synth.py (local numpy/soundfile procedural synthesis)",
+    "creator": "ZENKURO Studio (original audio)",
+    "licence": "100% Original Code-Synthesized Audio — Zero Content ID",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T11:30:36.093Z"
+  },
+  {
+    "file": "comfy/cast-77742/scene_0.png",
+    "job_id": "cast-77742",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:16:08.218Z"
+  },
+  {
+    "file": "comfy/cast-77742/scene_1.png",
+    "job_id": "cast-77742",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:16:08.228Z"
+  },
+  {
+    "file": "comfy/cast-77742/scene_2.png",
+    "job_id": "cast-77742",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:16:08.228Z"
+  },
+  {
+    "file": "comfy/cast-77742/scene_3.png",
+    "job_id": "cast-77742",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:16:08.228Z"
+  },
+  {
+    "file": "comfy/cast-88401/scene_0.png",
+    "job_id": "cast-88401",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:17:32.934Z"
+  },
+  {
+    "file": "comfy/cast-88401/scene_1.png",
+    "job_id": "cast-88401",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:17:32.935Z"
+  },
+  {
+    "file": "comfy/cast-88401/scene_2.png",
+    "job_id": "cast-88401",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:17:32.935Z"
+  },
+  {
+    "file": "comfy/cast-88401/scene_3.png",
+    "job_id": "cast-88401",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:17:32.935Z"
+  },
+  {
+    "file": "01-INPUT/audio/generated/zenkuro-2026-12-16-shadow-vs-curse-king-bed.wav",
+    "job_id": "zenkuro-2026-12-16-shadow-vs-curse-king",
+    "source": "bot/audio-synth.py (local numpy/soundfile procedural synthesis)",
+    "creator": "ZENKURO Studio (original audio)",
+    "licence": "100% Original Code-Synthesized Audio — Zero Content ID",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:18:15.396Z"
+  },
+  {
+    "file": "comfy/jjk-dg-battle/scene_0.png",
+    "job_id": "jjk-dg-battle",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:46:01.264Z"
+  },
+  {
+    "file": "comfy/jjk-dg-battle/scene_1.png",
+    "job_id": "jjk-dg-battle",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:46:01.272Z"
+  },
+  {
+    "file": "comfy/jjk-dg-battle/scene_2.png",
+    "job_id": "jjk-dg-battle",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:46:01.272Z"
+  },
+  {
+    "file": "comfy/jjk-dg-battle/scene_3.png",
+    "job_id": "jjk-dg-battle",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:46:01.272Z"
+  },
+  {
+    "file": "comfy/jjk-dg-battle/scene_4.png",
+    "job_id": "jjk-dg-battle",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:46:01.272Z"
+  },
+  {
+    "file": "comfy/jjk-dg-battle/scene_5.png",
+    "job_id": "jjk-dg-battle",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:46:01.272Z"
+  },
+  {
+    "file": "comfy/jjk-dg-battle/scene_6.png",
+    "job_id": "jjk-dg-battle",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:46:01.272Z"
+  },
+  {
+    "file": "comfy/jjk-dg-battle/scene_7.png",
+    "job_id": "jjk-dg-battle",
+    "source": "ComfyUI local generation (Counterfeit-V3.0_fix_fp16.safetensors)",
+    "creator": "ZENKURO Studio (local AI)",
+    "licence": "Original AI-generated visual (containsSyntheticMedia=true)",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:46:01.272Z"
+  },
+  {
+    "file": "01-INPUT/audio/generated/zenkuro-2026-12-16-toji-vs-curse-beast-bed.wav",
+    "job_id": "zenkuro-2026-12-16-toji-vs-curse-beast",
+    "source": "bot/audio-synth.py (local numpy/soundfile procedural synthesis)",
+    "creator": "ZENKURO Studio (original audio)",
+    "licence": "100% Original Code-Synthesized Audio — Zero Content ID",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:48:02.325Z"
+  },
+  {
+    "file": "01-INPUT/audio/generated/zenkuro-2026-12-16-bang-toji-fushiguro-vs-suguru-geto-bed.wav",
+    "job_id": "zenkuro-2026-12-16-bang-toji-fushiguro-vs-suguru-geto",
+    "source": "bot/audio-synth.py (local numpy/soundfile synthesis)",
+    "creator": "ZENKURO Studio",
+    "licence": "100% Original Audio — Zero Content ID",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T13:58:07.057Z"
+  },
+  {
+    "file": "01-INPUT/audio/generated/zenkuro-2026-12-16-bang-story-toji-fushiguro-vs-suguru-geto-bed.wav",
+    "job_id": "zenkuro-2026-12-16-bang-story-toji-fushiguro-vs-suguru-geto",
+    "source": "bot/audio-synth.py (local numpy/soundfile synthesis)",
+    "creator": "ZENKURO Studio",
+    "licence": "100% Original Audio — Zero Content ID",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T14:11:17.842Z"
+  },
+  {
+    "file": "01-INPUT/audio/generated/zenkuro-2026-12-16-bang-asta-vs-lucifero-5sec-bed.wav",
+    "job_id": "zenkuro-2026-12-16-bang-asta-vs-lucifero-5sec",
+    "source": "bot/audio-synth.py (local numpy/soundfile synthesis)",
+    "creator": "ZENKURO Studio",
+    "licence": "100% Original Audio — Zero Content ID",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-16T14:39:45.629Z"
+  },
+  {
+    "file": "01-INPUT/audio/generated/zenkuro-2026-12-17-bang-jinwoo-vs-beru-jeju-bed.wav",
+    "job_id": "zenkuro-2026-12-17-bang-jinwoo-vs-beru-jeju",
+    "source": "bot/audio-synth.py (local numpy/soundfile synthesis)",
+    "creator": "ZENKURO Studio",
+    "licence": "100% Original Audio — Zero Content ID",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-17T10:30:28.002Z"
+  },
+  {
+    "file": "01-INPUT/audio/generated/zenkuro-2026-12-17-bang-tanjiro-vs-akaza-compass-bed.wav",
+    "job_id": "zenkuro-2026-12-17-bang-tanjiro-vs-akaza-compass",
+    "source": "bot/audio-synth.py (local numpy/soundfile synthesis)",
+    "creator": "ZENKURO Studio",
+    "licence": "100% Original Audio — Zero Content ID",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-17T10:39:31.227Z"
+  },
+  {
+    "file": "01-INPUT/audio/generated/zenkuro-2026-12-17-bang-maki-vs-zenin-0sec-bed.wav",
+    "job_id": "zenkuro-2026-12-17-bang-maki-vs-zenin-0sec",
+    "source": "bot/audio-synth.py (local numpy/soundfile synthesis)",
+    "creator": "ZENKURO Studio",
+    "licence": "100% Original Audio — Zero Content ID",
+    "verificationStatus": "verified",
+    "createdAt": "2026-12-17T11:14:39.819Z"
+  }
+]

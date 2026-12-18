@@ -1,0 +1,20 @@
+{
+  "name": "zenkuro-shorts",
+  "version": "1.0.0",
+  "description": "Zenkuro Shorts pipeline - The Eminence in Shadow",
+  "type": "module",
+  "scripts": {
+    "assistant": "node bot/yt-assistant.mjs",
+    "command-centre": "node bot/command-centre.mjs",
+    "clipper:doctor": "node bot/clipper-bridge.mjs --doctor",
+    "topics:audit": "node bot/topic-engine.mjs --audit",
+    "build:eminence": "node scripts/build-eminence-short.mjs",
+    "build:all": "node scripts/build-eminence-short.mjs"
+  },
+  "dependencies": {
+    "edge-tts": "^1.0.0",
+    "playwright": "^1.40.0",
+    "node-fetch": "^3.3.2"
+  },
+  "devDependencies": {}
+}

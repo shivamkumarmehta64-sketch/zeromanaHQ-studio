@@ -1,0 +1,36 @@
+name: Zenkuro Studio CI & Topic Audit
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * *'
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Syntax check studio scripts
+        run: |
+          node --check bot/bang-short.mjs
+          node --check bot/topic-engine.mjs
+          node --check bot/yt-assistant.mjs
+          node --check bot/command-centre.mjs
+          node --check bot/clipper-bridge.mjs
+          node --check bot/blender-bridge.mjs
+          node --check bot/anime-search.mjs
+          python -m py_compile bot/tts-dialogue.py bot/beat-sync.py bot/blender-anime-scene.py
+
+      - name: Audit 3M-view story topics (hookscore + title-auditor)
+        run: node bot/topic-engine.mjs --audit

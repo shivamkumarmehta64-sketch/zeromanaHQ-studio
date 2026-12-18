@@ -1,0 +1,24 @@
+{
+  "drive": "Google Drive (personal Gmail for @ZenkuroAnime — NOT YouTube upload)",
+  "strategy": "rclone (recommended) → remote name 'gdrive'; fallback: bot/drive-upload.mjs --dry-run plan + Drive API v3 resumable upload with GOOGLE_CLIENT_ID/SECRET OAuth",
+  "rootFolder": "ZENKURO",
+  "folders": [
+    "ZENKURO/Shorts",
+    "ZENKURO/Recaps-16x9",
+    "ZENKURO/Assets/Original-Graphics",
+    "ZENKURO/Assets/Licensed",
+    "ZENKURO/Rights",
+    "ZENKURO/Previews",
+    "ZENKURO/Exports"
+  ],
+  "naming": "<YYYY-MM-DD>_<series>_<slug>_<duration>s.mp4",
+  "gate": "Preview uploads to ZENKURO/Previews (artifact-only). Human approval moves/ copies to ZENKURO/Shorts or Recaps-16x9. Never auto-publish to YouTube from Drive; Drive is the approval/proofing shelf.",
+  "quota": "Free Gmail Drive = 15 GB shared; 1080x1920 16-22s Shorts ≈ 3-8 MB each → thousands of files OK. Recaps are the space risk; archive watched recaps to local disk monthly.",
+  "authSteps": [
+    "1. Run once in PowerShell: rclone config → n (new remote) → name: gdrive → storage: drive → client_id/secret: leave blank (shared) → scope: drive (full) → sign in with the @ZenkuroAnime Gmail in the browser that opens.",
+    "2. Verify: rclone lsd gdrive:  (lists your Drive root folders)",
+    "3. Dry-run (safe, uploads nothing): node bot/drive-upload.mjs out --folder ZENKURO/Previews",
+    "4. Live: node bot/drive-upload.mjs out --folder ZENKURO/Previews --live",
+    "Note: the google-drive-automation skill's OAuth path requires a Workspace account; personal Gmail must use rclone or your own Google Cloud OAuth client (enable Drive API v3, desktop app type)."
+  ]
+}
